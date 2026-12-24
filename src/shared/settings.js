@@ -234,26 +234,42 @@
     }
 
     /**
-     * Merges and persists partial settings updates.
+     * Validates and persists partial settings updates. Only valid keys present
+     * in `partial` are written (invalid or unknown values are ignored), so
+     * concurrent updates to different keys cannot overwrite each other.
      *
      * @param {Partial<BlockerSettings>} partial Partial settings to update.
      * @returns {Promise<BlockerSettings>} Resulting normalized settings.
      */
     async update(partial) {
       const current = await this.load();
-      const next = normalizeSettings({ ...current, ...partial });
+      const candidate = normalizeSettings({ ...current, ...partial });
+      const toWrite = {};
+      for (const key of Object.keys(partial || {})) {
+        if (
+          Object.prototype.hasOwnProperty.call(candidate, key) &&
+          candidate[key] === partial[key]
+        ) {
+          toWrite[key] = partial[key];
+        }
+      }
+      const next = normalizeSettings({ ...current, ...toWrite });
 
       if (!this.storageArea) {
-        this._memoryState = next;
+        this._memoryState = normalizeSettings({ ...this._memoryState, ...toWrite });
+        return normalizeSettings(this._memoryState);
+      }
+
+      if (Object.keys(toWrite).length === 0) {
         return next;
       }
 
       try {
-        await this.storageArea.set(next);
+        await this.storageArea.set(toWrite);
       } catch (err) {
         this.logger.error("Failed to persist settings update", {
           error: String(err),
-          next,
+          toWrite,
         });
         throw err;
       }

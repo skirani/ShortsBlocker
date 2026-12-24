@@ -255,6 +255,45 @@
           assertEqual(onChangedEvent.size(), 0, "close() detached listener");
         });
 
+        await test("SettingsStore concurrent updates to different keys do not overwrite each other", async () => {
+          const data = { enabled: true, redirectMode: "home" };
+          const slowStorage = {
+            async get(keys) {
+              await new Promise((r) => setTimeout(r, 5));
+              const out = {};
+              for (const k of keys) {
+                if (k in data) {
+                  out[k] = data[k];
+                }
+              }
+              return out;
+            },
+            async set(values) {
+              await new Promise((r) => setTimeout(r, 20));
+              Object.assign(data, values);
+            },
+          };
+          const store = new ns.SettingsStore({
+            storageArea: slowStorage,
+            onChangedEvent: { addListener() {}, removeListener() {} },
+            areaName: "sync",
+            logger: silentLogger,
+          });
+
+          await Promise.all([
+            store.update({ enabled: false }),
+            store.update({ redirectMode: "watch" }),
+          ]);
+          assertEqual(data.enabled, false, "enabled=false survives concurrent redirectMode update");
+          assertEqual(data.redirectMode, "watch", "redirectMode=watch survives concurrent enabled update");
+
+          await store.update({ redirectMode: "bogus" });
+          assertEqual(data.redirectMode, "watch", "invalid value is ignored, keeping the current setting");
+
+          await store.update({ unknownKey: 1 });
+          assert(!("unknownKey" in data), "unknown keys are never written");
+        });
+
         await test("ShortsDomBlocker + CSS hide Shorts UI while leaving regular videos visible", (root) => {
           root.innerHTML = `
             <ytd-guide-entry-renderer id="guide-home"><a title="Home" href="/">Home</a></ytd-guide-entry-renderer>
