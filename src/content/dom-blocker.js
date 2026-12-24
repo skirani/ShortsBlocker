@@ -1,0 +1,427 @@
+/**
+ * @fileoverview Core DOM observer, SPA navigation guard, and click interceptor
+ * that blocks YouTube Shorts on desktop without flashing or leaking listeners.
+ */
+(function initDomBlockerModule(globalScope) {
+  "use strict";
+
+  const ns = (globalScope.ShortsBlocker = globalScope.ShortsBlocker || {});
+
+  const HIDDEN_ATTR = "data-shorts-blocker-hidden";
+
+  const CARD_CONTAINER_SELECTOR = [
+    "ytd-rich-item-renderer",
+    "ytd-video-renderer",
+    "ytd-grid-video-renderer",
+    "ytd-compact-video-renderer",
+    "ytd-playlist-video-renderer",
+    "ytd-reel-item-renderer",
+    "yt-lockup-view-model",
+    "ytm-shorts-lockup-view-model",
+    "ytm-shorts-lockup-view-model-v2",
+  ].join(", ");
+
+  const SHELF_CONTAINER_SELECTOR = [
+    "ytd-reel-shelf-renderer",
+    "ytd-rich-shelf-renderer",
+    "grid-shelf-view-model",
+  ].join(", ");
+
+  const GUIDE_ENTRY_SELECTOR =
+    "ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer";
+  const CHANNEL_TAB_SELECTOR = "yt-tab-shape, tp-yt-paper-tab";
+  const CHIP_SELECTOR = "yt-chip-cloud-chip-renderer, chip-shape";
+
+  /**
+   * Normalizes element label text for case-insensitive exact comparison.
+   *
+   * @param {string|null|undefined} text Raw text content.
+   * @returns {string} Trimmed lowercase string.
+   */
+  function normalizeLabel(text) {
+    return (text || "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
+
+  /**
+   * Controls Shorts UI hiding and Shorts URL redirection within a YouTube page.
+   * Implements close() for clean teardown in tests or extension lifecycle hooks.
+   */
+  class ShortsDomBlocker {
+    /**
+     * Creates a ShortsDomBlocker instance with injectable browser dependencies.
+     *
+     * @param {object} [options] Dependencies.
+     * @param {Window} [options.win=window] Window object.
+     * @param {Document} [options.doc=document] Document object.
+     * @param {(url: string, settings: object, baseUrl?: string) => string|null} [options.resolveRedirect] Redirect resolver function.
+     * @param {(targetUrl: string) => void} [options.navigate] Custom navigation handler (defaults to win.location.replace).
+     * @param {import("../shared/logger.js").StructuredLogger} [options.logger] Structured logger.
+     */
+    constructor({
+      win = globalScope,
+      doc = globalScope.document,
+      resolveRedirect = ns.resolveShortsRedirectUrl,
+      navigate,
+      logger,
+    } = {}) {
+      this.win = win;
+      this.doc = doc;
+      this.resolveRedirect = resolveRedirect;
+      this.navigate =
+        navigate ||
+        ((targetUrl) => {
+          this.win.location.replace(targetUrl);
+        });
+      this.logger =
+        logger || new ns.StructuredLogger({ component: "ShortsDomBlocker" });
+
+      this.settings = ns.normalizeSettings(ns.DEFAULT_SETTINGS);
+      this._started = false;
+      this._observer = null;
+      this._pendingTimeout = null;
+      this._lastUrl = "";
+
+      this._onNavigate = this._handleNavigationEvent.bind(this);
+      this._onClick = this._handleClick.bind(this);
+      this._onMutations = this._handleMutations.bind(this);
+    }
+
+    /**
+     * Activates blocking, applies root CSS attributes, attaches SPA/click listeners,
+     * and begins observing DOM mutations.
+     *
+     * @param {Partial<import("../shared/settings.js").BlockerSettings>} [initialSettings] Initial settings.
+     * @param {object} [options] Startup options.
+     * @param {boolean} [options.deferRedirect=false] Skip immediate URL redirect until persisted settings hydrate.
+     */
+    start(initialSettings, { deferRedirect = false } = {}) {
+      this.applySettings(initialSettings || this.settings, { deferRedirect });
+
+      if (this._started) {
+        return;
+      }
+      this._started = true;
+
+      this.win.addEventListener("yt-navigate-start", this._onNavigate, true);
+      this.win.addEventListener("yt-navigate-finish", this._onNavigate, true);
+      this.win.addEventListener("popstate", this._onNavigate, true);
+      this.win.addEventListener("pageshow", this._onNavigate, true);
+      this.doc.addEventListener("click", this._onClick, true);
+
+      const MutationObserverCtor = this.win.MutationObserver;
+      if (MutationObserverCtor && this.doc.documentElement) {
+        this._observer = new MutationObserverCtor(this._onMutations);
+        this._observer.observe(this.doc.documentElement, {
+          childList: true,
+          subtree: true,
+        });
+      }
+    }
+
+    /**
+     * Applies updated settings immediately to the active document.
+     *
+     * @param {Partial<import("../shared/settings.js").BlockerSettings>} nextSettings New settings.
+     * @param {object} [options] Apply options.
+     * @param {boolean} [options.deferRedirect=false] When true, defer URL redirect until storage confirms settings.
+     */
+    applySettings(nextSettings, { deferRedirect = false } = {}) {
+      this.settings = ns.normalizeSettings(nextSettings);
+      this._syncRootAttributes();
+
+      if (!deferRedirect && this.settings.enabled && this.settings.blockUrls) {
+        this.checkAndRedirect();
+      }
+
+      if (this.settings.enabled && this.settings.hideUi) {
+        this.scanDocument();
+      } else {
+        this.clearHiddenMarkers();
+      }
+    }
+
+    /**
+     * Synchronizes root <html> data attributes that gate CSS rules.
+     */
+    _syncRootAttributes() {
+      const root = this.doc && this.doc.documentElement;
+      if (!root) {
+        return;
+      }
+      root.dataset.shortsBlockerEnabled = String(this.settings.enabled);
+      root.dataset.shortsBlockerHideUi = String(this.settings.hideUi);
+      root.dataset.shortsBlockerBlockUrls = String(this.settings.blockUrls);
+    }
+
+    /**
+     * Checks the current (or provided) URL and redirects if it matches a blocked Shorts route.
+     *
+     * @param {string} [candidateUrl] Optional URL override; defaults to win.location.href.
+     * @returns {boolean} True if a redirect was triggered.
+     */
+    checkAndRedirect(candidateUrl) {
+      const currentUrl =
+        candidateUrl || (this.win.location ? this.win.location.href : "");
+      if (!currentUrl) {
+        return false;
+      }
+
+      this._lastUrl = currentUrl;
+      const targetUrl = this.resolveRedirect(currentUrl, this.settings);
+      if (!targetUrl || targetUrl === currentUrl) {
+        return false;
+      }
+
+      this.logger.info("Redirecting blocked YouTube Shorts URL", {
+        from: currentUrl,
+        to: targetUrl,
+        redirectMode: this.settings.redirectMode,
+      });
+      this.navigate(targetUrl);
+      return true;
+    }
+
+    /**
+     * Scans the document (or subtree) and marks dynamically rendered Shorts
+     * elements with data-shorts-blocker-hidden="true".
+     *
+     * @param {ParentNode} [root=this.doc] Root node to scan.
+     * @returns {number} Count of elements newly marked hidden during this scan.
+     */
+    scanDocument(root = this.doc) {
+      if (!this.settings.enabled || !this.settings.hideUi || !root) {
+        return 0;
+      }
+
+      let newlyHidden = 0;
+      const hideElement = (el) => {
+        if (el && el.getAttribute(HIDDEN_ATTR) !== "true") {
+          el.setAttribute(HIDDEN_ATTR, "true");
+          newlyHidden += 1;
+        }
+      };
+
+      // 1. Sidebar & mini-guide entries labeled "Shorts" or linking to /shorts.
+      for (const entry of root.querySelectorAll(GUIDE_ENTRY_SELECTOR)) {
+        const anchor = entry.querySelector("a");
+        const href = anchor ? anchor.getAttribute("href") || "" : "";
+        const title = anchor ? normalizeLabel(anchor.getAttribute("title")) : "";
+        const text = normalizeLabel(entry.textContent);
+        if (
+          href === "/shorts" ||
+          href.startsWith("/shorts?") ||
+          title === "shorts" ||
+          text === "shorts"
+        ) {
+          hideElement(entry);
+        }
+      }
+
+      // 2. Channel page "Shorts" tabs.
+      for (const tab of root.querySelectorAll(CHANNEL_TAB_SELECTOR)) {
+        const tabTitle = normalizeLabel(tab.getAttribute("tab-title"));
+        const text = normalizeLabel(tab.textContent);
+        if (tabTitle === "shorts" || text === "shorts") {
+          hideElement(tab);
+        }
+      }
+
+      // 3. Search / Home feed "Shorts" filter chips.
+      for (const chip of root.querySelectorAll(CHIP_SELECTOR)) {
+        if (normalizeLabel(chip.textContent) === "shorts") {
+          hideElement(chip);
+        }
+      }
+
+      // 4. Short cards and shelves identified via /shorts/ links or Shorts badge overlays.
+      const shortMarkers = root.querySelectorAll(
+        'a[href^="/shorts/"], ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]'
+      );
+      for (const marker of shortMarkers) {
+        const shelf = marker.closest(SHELF_CONTAINER_SELECTOR);
+        if (shelf) {
+          hideElement(shelf);
+          const richSection = shelf.closest("ytd-rich-section-renderer");
+          if (richSection) {
+            hideElement(richSection);
+          }
+          continue;
+        }
+
+        const card = marker.closest(CARD_CONTAINER_SELECTOR);
+        if (card) {
+          hideElement(card);
+        }
+      }
+
+      // 5. Shelves explicitly titled "Shorts" (catches placeholder or skeleton shelves).
+      for (const shelf of root.querySelectorAll(SHELF_CONTAINER_SELECTOR)) {
+        if (shelf.hasAttribute("is-shorts")) {
+          hideElement(shelf);
+          const richSection = shelf.closest("ytd-rich-section-renderer");
+          if (richSection) {
+            hideElement(richSection);
+          }
+          continue;
+        }
+        const titleEl = shelf.querySelector(
+          "#title, #title-text, h2, .yt-shelf-header-layout__title"
+        );
+        if (titleEl && normalizeLabel(titleEl.textContent) === "shorts") {
+          hideElement(shelf);
+          const richSection = shelf.closest("ytd-rich-section-renderer");
+          if (richSection) {
+            hideElement(richSection);
+          }
+        }
+      }
+
+      return newlyHidden;
+    }
+
+    /**
+     * Removes all dynamic hidden markers added by scanDocument().
+     */
+    clearHiddenMarkers() {
+      if (!this.doc) {
+        return;
+      }
+      for (const el of this.doc.querySelectorAll(`[${HIDDEN_ATTR}="true"]`)) {
+        el.removeAttribute(HIDDEN_ATTR);
+      }
+    }
+
+    /**
+     * Handles YouTube SPA navigation and browser history events.
+     */
+    _handleNavigationEvent() {
+      if (this.settings.enabled && this.settings.blockUrls) {
+        if (this.checkAndRedirect()) {
+          return;
+        }
+      }
+      if (this.settings.enabled && this.settings.hideUi) {
+        this._scheduleScan();
+      }
+    }
+
+    /**
+     * Intercepts unmodified primary clicks on Shorts links before YouTube's
+     * SPA router navigates into the Shorts player.
+     *
+     * @param {MouseEvent} event Capture-phase click event.
+     */
+    _handleClick(event) {
+      if (
+        !this.settings.enabled ||
+        !this.settings.blockUrls ||
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+
+      const target = event.target;
+      const anchor =
+        target && typeof target.closest === "function"
+          ? target.closest("a[href]")
+          : null;
+      if (!anchor) {
+        return;
+      }
+
+      const rawHref = anchor.getAttribute("href");
+      if (!rawHref) {
+        return;
+      }
+
+      const baseUrl =
+        (this.win.location && this.win.location.origin && this.win.location.origin !== "null"
+          ? this.win.location.origin
+          : "https://www.youtube.com");
+      const redirectUrl = this.resolveRedirect(rawHref, this.settings, baseUrl);
+      if (!redirectUrl) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+
+      const currentHref = this.win.location ? this.win.location.href : "";
+      if (redirectUrl !== currentHref) {
+        this.logger.info("Intercepted click on YouTube Shorts link", {
+          href: rawHref,
+          to: redirectUrl,
+        });
+        this.navigate(redirectUrl);
+      }
+    }
+
+    /**
+     * Responds to DOM mutations by verifying URL changes and scheduling a
+     * batched DOM scan.
+     */
+    _handleMutations() {
+      if (!this.settings.enabled) {
+        return;
+      }
+
+      const currentUrl = this.win.location ? this.win.location.href : "";
+      if (this.settings.blockUrls && currentUrl && currentUrl !== this._lastUrl) {
+        if (this.checkAndRedirect(currentUrl)) {
+          return;
+        }
+      }
+
+      if (this.settings.hideUi) {
+        this._scheduleScan();
+      }
+    }
+
+    /**
+     * Coalesces rapid DOM mutations into a single batched scan.
+     */
+    _scheduleScan() {
+      if (this._pendingTimeout !== null) {
+        return;
+      }
+
+      this._pendingTimeout = this.win.setTimeout(() => {
+        this._pendingTimeout = null;
+        this.scanDocument();
+      }, 16);
+    }
+
+    /**
+     * Stops observing DOM changes and detaches all registered event listeners.
+     */
+    close() {
+      if (!this._started) {
+        return;
+      }
+      this._started = false;
+
+      this.win.removeEventListener("yt-navigate-start", this._onNavigate, true);
+      this.win.removeEventListener("yt-navigate-finish", this._onNavigate, true);
+      this.win.removeEventListener("popstate", this._onNavigate, true);
+      this.win.removeEventListener("pageshow", this._onNavigate, true);
+      this.doc.removeEventListener("click", this._onClick, true);
+
+      if (this._observer) {
+        this._observer.disconnect();
+        this._observer = null;
+      }
+      if (this._pendingTimeout !== null) {
+        this.win.clearTimeout(this._pendingTimeout);
+        this._pendingTimeout = null;
+      }
+    }
+  }
+
+  ns.HIDDEN_ATTR = HIDDEN_ATTR;
+  ns.ShortsDomBlocker = ShortsDomBlocker;
+})(globalThis);
