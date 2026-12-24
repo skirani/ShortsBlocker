@@ -200,7 +200,8 @@
 
     /**
      * Scans the document (or subtree) and marks dynamically rendered Shorts
-     * elements with data-shorts-blocker-hidden="true".
+     * elements with data-shorts-blocker-hidden="true". Markers on elements that
+     * no longer match (e.g. cards recycled by YouTube for regular videos) are removed.
      *
      * @param {ParentNode} [root=this.doc] Root node to scan.
      * @returns {number} Count of elements newly marked hidden during this scan.
@@ -211,8 +212,13 @@
       }
 
       let newlyHidden = 0;
+      const matched = new Set();
       const hideElement = (el) => {
-        if (el && el.getAttribute(HIDDEN_ATTR) !== "true") {
+        if (!el) {
+          return;
+        }
+        matched.add(el);
+        if (el.getAttribute(HIDDEN_ATTR) !== "true") {
           el.setAttribute(HIDDEN_ATTR, "true");
           newlyHidden += 1;
         }
@@ -302,6 +308,13 @@
           if (richSection) {
             hideElement(richSection);
           }
+        }
+      }
+
+      // 6. Unhide stale markers on elements YouTube recycled for non-Shorts content.
+      for (const el of root.querySelectorAll(`[${HIDDEN_ATTR}="true"]`)) {
+        if (!matched.has(el)) {
+          el.removeAttribute(HIDDEN_ATTR);
         }
       }
 

@@ -388,6 +388,37 @@
           blocker.close();
         });
 
+        await test("ShortsDomBlocker unhides cards that YouTube recycles for regular videos", async (root) => {
+          root.innerHTML = `
+            <ytd-video-renderer id="recycled-card">
+              <a id="recycled-link" href="/shorts/recycle1">Short</a>
+            </ytd-video-renderer>
+          `;
+          const blocker = new ns.ShortsDomBlocker({
+            win: window,
+            doc: document,
+            navigate: () => {},
+            logger: silentLogger,
+          });
+          blocker.start(ns.DEFAULT_SETTINGS);
+
+          const card = document.getElementById("recycled-card");
+          assertEqual(card.getAttribute(ns.HIDDEN_ATTR), "true", "Short card is marked hidden");
+
+          // Polymer reuses the same element for a regular video
+          document.getElementById("recycled-link").setAttribute("href", "/watch?v=regular1");
+          await new Promise((r) => setTimeout(r, 160));
+          assertEqual(card.getAttribute(ns.HIDDEN_ATTR), null, "Stale hidden marker removed after recycling");
+          assertEqual(getComputedStyle(card).display, "block", "Recycled regular video card is visible");
+
+          // And back to a Short again
+          document.getElementById("recycled-link").setAttribute("href", "/shorts/recycle2");
+          await new Promise((r) => setTimeout(r, 160));
+          assertEqual(card.getAttribute(ns.HIDDEN_ATTR), "true", "Card re-hidden when recycled back to a Short");
+
+          blocker.close();
+        });
+
         await test("ShortsDomBlocker defers redirect until hydrated and handles watch-mode clicks", async (root) => {
           const navigations = [];
           const fakeWin = {
