@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "ShortsBlocker for YouTube",
+  "version": "1.0.0",
+  "description": "Blocks YouTube Shorts on desktop by hiding Shorts shelves, cards, and navigation links and redirecting Shorts URLs.",
+  "permissions": [
+    "storage"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "ShortsBlocker for YouTube",
+    "default_popup": "src/popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "src/background/service-worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://youtube.com/*"
+      ],
+      "css": [
+        "src/content/shorts-blocker.css"
+      ],
+      "js": [
+        "src/shared/logger.js",
+        "src/shared/settings.js",
+        "src/content/dom-blocker.js",
+        "src/content/main.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}
