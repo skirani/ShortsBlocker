@@ -67,7 +67,7 @@
          * Registers and executes a named test case.
          *
          * @param {string} name Test case name.
-         * @param {() => void | Promise<void>} fn Test body.
+         * @param {(root: HTMLElement) => void | Promise<void>} fn Test body.
          */
         async function test(name, fn) {
           const fixtureRoot = document.getElementById("fixture-root");
@@ -88,7 +88,7 @@
         }
 
         /**
-         * Creates an in-memory mock Chrome storage area and change event.
+         * Creates an in-memory mock Chrome storage area supporting array/object get().
          *
          * @param {Record<string, unknown>} [initialData] Seed data.
          * @returns {{ storageArea: object, onChangedEvent: object }}
@@ -98,8 +98,20 @@
           const listeners = new Set();
           return {
             storageArea: {
-              async get(defaults) {
-                return { ...defaults, ...data };
+              async get(keys) {
+                if (Array.isArray(keys)) {
+                  const out = {};
+                  for (const k of keys) {
+                    if (k in data) {
+                      out[k] = data[k];
+                    }
+                  }
+                  return out;
+                }
+                if (keys && typeof keys === "object") {
+                  return { ...keys, ...data };
+                }
+                return { ...data };
               },
               async set(values) {
                 const changes = {};
@@ -131,76 +143,87 @@
           level: "silent",
         });
 
-        await test("normalizeSettings sanitizes missing and invalid fields", () => {
-          const s = ns.normalizeSettings({
+        await test("normalizeSettings sanitizes invalid values and migrates legacy keys", () => {
+          const sanitized = ns.normalizeSettings({
             enabled: "yes",
-            hideUi: false,
-            redirectMode: "invalid",
+            redirectMode: "bogus",
           });
-          assertEqual(s.enabled, true, "enabled fallback");
-          assertEqual(s.hideUi, false, "hideUi preserved");
-          assertEqual(s.blockUrls, true, "blockUrls fallback");
-          assertEqual(s.redirectMode, "home", "redirectMode fallback");
+          assertEqual(sanitized.enabled, true, "enabled fallback");
+          assertEqual(sanitized.redirectMode, "home", "redirectMode fallback");
+
+          const legacyNormal = ns.normalizeSettings({
+            enabled: true,
+            mode: "normalPlayer",
+          });
+          assertEqual(legacyNormal.redirectMode, "watch", "legacy normalPlayer migrates to watch");
+
+          const legacyAction = ns.normalizeSettings({
+            enabled: true,
+            directLinkAction: "watch",
+          });
+          assertEqual(legacyAction.redirectMode, "watch", "legacy directLinkAction=watch migrates to watch");
         });
 
-        await test("resolveShortsRedirectUrl handles home, watch, root, channel, and non-shorts URLs", () => {
-          const homeSettings = {
-            enabled: true,
-            hideUi: true,
-            blockUrls: true,
-            redirectMode: "home",
-          };
-          const watchSettings = { ...homeSettings, redirectMode: "watch" };
+        await test("deriveEffectiveBehavior & resolveShortsRedirectUrl cover home, watch, and paused", () => {
+          const homeMode = { enabled: true, redirectMode: "home" };
+          const watchMode = { enabled: true, redirectMode: "watch" };
+          const paused = { enabled: false, redirectMode: "home" };
+
+          const effHome = ns.deriveEffectiveBehavior(homeMode);
+          assertEqual(effHome.hideUi, true, "enabled hides Shorts UI by default");
+          assertEqual(effHome.blockUrls, true, "enabled redirects direct /shorts/ URLs");
 
           assertEqual(
-            ns.resolveShortsRedirectUrl("https://www.youtube.com/shorts/abc123XYZ", homeSettings),
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/shorts/abc123XYZ", homeMode),
             "https://www.youtube.com/",
-            "home mode redirects Short video to home"
+            "home mode redirects Short video to Home"
           );
           assertEqual(
-            ns.resolveShortsRedirectUrl("https://www.youtube.com/shorts/abc123XYZ?t=12s&feature=share", watchSettings),
-            "https://www.youtube.com/watch?v=abc123XYZ&t=12s",
-            "watch mode redirects Short video to watch player preserving t param"
-          );
-          assertEqual(
-            ns.resolveShortsRedirectUrl("https://www.youtube.com/shorts/", watchSettings),
-            "https://www.youtube.com/",
-            "shorts root always redirects to home"
-          );
-          assertEqual(
-            ns.resolveShortsRedirectUrl("https://www.youtube.com/@veritasium/shorts", homeSettings),
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/@veritasium/shorts", homeMode),
             "https://www.youtube.com/@veritasium",
-            "channel handle Shorts tab redirects to channel root"
+            "home mode redirects channel Shorts tab to channel root"
+          );
+
+          assertEqual(
+            ns.resolveShortsRedirectUrl(
+              "https://www.youtube.com/shorts/abc123XYZ?t=12s&feature=share",
+              watchMode
+            ),
+            "https://www.youtube.com/watch?v=abc123XYZ&t=12s",
+            "watch mode redirects Short video to standard player preserving t param"
           );
           assertEqual(
-            ns.resolveShortsRedirectUrl("https://www.youtube.com/channel/UC123/shorts/", watchSettings),
-            "https://www.youtube.com/channel/UC123",
-            "channel ID Shorts tab redirects to channel root"
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/shorts/", watchMode),
+            "https://www.youtube.com/",
+            "shorts root always redirects to Home"
           );
           assertEqual(
-            ns.resolveShortsRedirectUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ", homeSettings),
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/@veritasium/shorts", watchMode),
+            "https://www.youtube.com/@veritasium",
+            "watch mode redirects channel Shorts tab to channel root"
+          );
+
+          assertEqual(
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ", homeMode),
             null,
             "regular watch URL is never redirected"
           );
           assertEqual(
-            ns.resolveShortsRedirectUrl("https://example.com/shorts/abc", homeSettings),
+            ns.resolveShortsRedirectUrl("https://example.com/shorts/abc", homeMode),
             null,
             "non-YouTube host is ignored"
           );
           assertEqual(
-            ns.resolveShortsRedirectUrl("https://www.youtube.com/shorts/abc", { ...homeSettings, enabled: false }),
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/shorts/abc", paused),
             null,
-            "disabled extension does not redirect"
-          );
-          assertEqual(
-            ns.resolveShortsRedirectUrl("https://www.youtube.com/shorts/abc", { ...homeSettings, blockUrls: false }),
-            null,
-            "blockUrls=false does not redirect"
+            "paused extension does not redirect"
           );
         });
 
         await test("SettingsStore loads, updates, notifies subscribers, and cleans up on close()", async () => {
-          const { storageArea, onChangedEvent } = createMockStorage({ redirectMode: "watch" });
+          const { storageArea, onChangedEvent } = createMockStorage({
+            redirectMode: "watch",
+          });
           const store = new ns.SettingsStore({
             storageArea,
             onChangedEvent,
@@ -209,7 +232,7 @@
           });
 
           const loaded = await store.load();
-          assertEqual(loaded.redirectMode, "watch", "loaded initial override");
+          assertEqual(loaded.redirectMode, "watch", "loaded saved redirectMode");
           assertEqual(loaded.enabled, true, "loaded default enabled");
 
           let observed = null;
@@ -229,14 +252,26 @@
         await test("ShortsDomBlocker + CSS hide Shorts UI while leaving regular videos visible", (root) => {
           root.innerHTML = `
             <ytd-guide-entry-renderer id="guide-home"><a title="Home" href="/">Home</a></ytd-guide-entry-renderer>
-            <ytd-guide-entry-renderer id="guide-shorts"><a title="Shorts" href="/shorts">Shorts</a></ytd-guide-entry-renderer>
-            <ytd-mini-guide-entry-renderer id="mini-shorts"><a title="Shorts" href="/shorts">Shorts</a></ytd-mini-guide-entry-renderer>
+            <ytd-guide-entry-renderer id="guide-shorts">
+              <a id="endpoint" role="link"><yt-formatted-string class="title">Shorts</yt-formatted-string></a>
+              <tp-yt-paper-tooltip>Shorts</tp-yt-paper-tooltip>
+            </ytd-guide-entry-renderer>
+            <ytd-mini-guide-entry-renderer id="mini-shorts">
+              <a id="endpoint" aria-label="Shorts" href="/shorts/"></a>
+            </ytd-mini-guide-entry-renderer>
             <yt-tab-shape id="tab-videos" tab-title="Videos">Videos</yt-tab-shape>
             <yt-tab-shape id="tab-shorts" tab-title="Shorts">Shorts</yt-tab-shape>
             <yt-chip-cloud-chip-renderer id="chip-gaming">Gaming</yt-chip-cloud-chip-renderer>
             <yt-chip-cloud-chip-renderer id="chip-shorts">Shorts</yt-chip-cloud-chip-renderer>
             <ytd-rich-section-renderer id="shorts-section">
               <ytd-rich-shelf-renderer is-shorts></ytd-rich-shelf-renderer>
+            </ytd-rich-section-renderer>
+            <ytd-rich-section-renderer id="shorts-section-no-attr">
+              <ytd-rich-shelf-renderer>
+                <ytd-rich-item-renderer>
+                  <yt-lockup-view-model><a href="/shorts/noattr001">Short</a></yt-lockup-view-model>
+                </ytd-rich-item-renderer>
+              </ytd-rich-shelf-renderer>
             </ytd-rich-section-renderer>
             <ytd-rich-section-renderer id="grid-shorts-section">
               <grid-shelf-view-model>
@@ -265,28 +300,30 @@
           const isHidden = (id) => getComputedStyle(document.getElementById(id)).display === "none";
 
           assertEqual(isHidden("guide-home"), false, "Home guide link remains visible");
-          assertEqual(isHidden("guide-shorts"), true, "Shorts guide link is hidden");
-          assertEqual(isHidden("mini-shorts"), true, "Mini Shorts guide link is hidden");
+          assertEqual(isHidden("guide-shorts"), true, "Shorts guide link with tooltip is hidden");
+          assertEqual(isHidden("mini-shorts"), true, "Mini-guide Shorts link (aria-label + /shorts/) is hidden");
           assertEqual(isHidden("tab-videos"), false, "Videos tab remains visible");
           assertEqual(isHidden("tab-shorts"), true, "Shorts channel tab is hidden");
           assertEqual(isHidden("chip-gaming"), false, "Gaming chip remains visible");
           assertEqual(isHidden("chip-shorts"), true, "Shorts filter chip is hidden");
           assertEqual(isHidden("shorts-section"), true, "is-shorts rich section is hidden");
+          assertEqual(isHidden("shorts-section-no-attr"), true, "rich section without is-shorts attr is hidden");
           assertEqual(isHidden("grid-shorts-section"), true, "grid-shelf Shorts section is hidden");
           assertEqual(isHidden("normal-video"), false, "Regular video remains visible");
           assertEqual(isHidden("short-video-card"), true, "Short video card is hidden");
           assertEqual(isHidden("short-badge-card"), true, "SHORTS overlay badge card is hidden");
 
-          // Toggling off restores elements immediately without reload
+          // Toggling master off restores elements immediately without reload
           blocker.applySettings({ ...ns.DEFAULT_SETTINGS, enabled: false });
           assertEqual(isHidden("guide-shorts"), false, "Shorts guide link restored when disabled");
+          assertEqual(isHidden("mini-shorts"), false, "Mini-guide Shorts link restored when disabled");
           assertEqual(isHidden("chip-shorts"), false, "Shorts chip restored when disabled");
           assertEqual(isHidden("short-video-card"), false, "Short card restored when disabled");
 
           blocker.close();
         });
 
-        await test("ShortsDomBlocker MutationObserver hides dynamically added Short cards", async (root) => {
+        await test("ShortsDomBlocker MutationObserver hides dynamically added cards and attribute-hydrated Polymer nodes", async (root) => {
           const blocker = new ns.ShortsDomBlocker({
             win: window,
             doc: document,
@@ -300,6 +337,18 @@
           dynamicCard.innerHTML = '<a href="/shorts/dyn999">Dynamic Short</a>';
           root.appendChild(dynamicCard);
 
+          // Simulate Polymer hydrating aria-label / href attributes on an already-mounted mini-guide entry
+          const recycledEntry = document.createElement("ytd-mini-guide-entry-renderer");
+          const recycledAnchor = document.createElement("a");
+          recycledEntry.appendChild(recycledAnchor);
+          root.appendChild(recycledEntry);
+
+          await new Promise((r) => setTimeout(r, 40));
+          assertEqual(getComputedStyle(recycledEntry).display, "block", "Un-hydrated entry starts visible");
+
+          recycledAnchor.setAttribute("aria-label", "Shorts");
+          recycledAnchor.setAttribute("href", "/shorts/");
+
           await new Promise((r) => setTimeout(r, 40));
           assertEqual(
             dynamicCard.getAttribute(ns.HIDDEN_ATTR),
@@ -311,11 +360,21 @@
             "none",
             "Dynamic Short card is visually hidden"
           );
+          assertEqual(
+            recycledEntry.getAttribute(ns.HIDDEN_ATTR),
+            "true",
+            "Attribute-hydrated mini-guide entry gets hidden marker"
+          );
+          assertEqual(
+            getComputedStyle(recycledEntry).display,
+            "none",
+            "Attribute-hydrated mini-guide entry is visually hidden"
+          );
 
           blocker.close();
         });
 
-        await test("ShortsDomBlocker defers redirect until hydrated even when DOM mutations occur early", async (root) => {
+        await test("ShortsDomBlocker defers redirect until hydrated and handles watch-mode clicks", async (root) => {
           const navigations = [];
           const fakeWin = {
             location: { href: "https://www.youtube.com/shorts/xyz987", origin: "https://www.youtube.com" },
@@ -335,56 +394,39 @@
 
           blocker.start(ns.DEFAULT_SETTINGS, { deferRedirect: true });
 
-          // Trigger DOM mutations before persisted settings resolve (reproduces document_start race)
+          // Trigger DOM mutations before persisted settings resolve
           const earlyNode = document.createElement("div");
           earlyNode.textContent = "early parse";
           root.appendChild(earlyNode);
           await new Promise((r) => setTimeout(r, 25));
           assertEqual(navigations.length, 0, "mutations before hydration must NOT trigger premature redirect");
 
-          // Scenario 1: Hydrate with hideUi=true, blockUrls=false -> direct Short link stays open
+          // Hydrate paused -> no redirect and ytd-shorts stays visible
           root.innerHTML = `
             <ytd-shorts id="shorts-player">Player</ytd-shorts>
             <ytd-reel-shelf-renderer id="shorts-shelf">Shelf</ytd-reel-shelf-renderer>
           `;
-          blocker.applySettings({ enabled: true, hideUi: true, blockUrls: false, redirectMode: "home" });
-          assertEqual(navigations.length, 0, "blockUrls=false must NOT redirect direct /shorts/ URL");
+          blocker.applySettings({ enabled: false, redirectMode: "watch" });
+          assertEqual(navigations.length, 0, "paused extension must NOT redirect /shorts/");
           assertEqual(
             getComputedStyle(document.getElementById("shorts-player")).display,
             "block",
-            "ytd-shorts player stays visible when blockUrls=false"
-          );
-          assertEqual(
-            getComputedStyle(document.getElementById("shorts-shelf")).display,
-            "none",
-            "Shorts shelf remains hidden when hideUi=true"
+            "ytd-shorts player stays visible when paused"
           );
 
-          // Scenario 2: Switch to hideUi=false, blockUrls=true, redirectMode=watch
-          blocker.applySettings({ enabled: true, hideUi: false, blockUrls: true, redirectMode: "watch" });
-          assertEqual(navigations.length, 1, "enabling blockUrls redirects open Short to normal player");
-          assertEqual(navigations[0].url, "https://www.youtube.com/watch?v=xyz987", "redirected to watch player");
+          // Hydrate watch mode -> hides Shorts UI and redirects open Short to /watch?v=...
+          blocker.applySettings({ enabled: true, redirectMode: "watch" });
+          assertEqual(navigations.length, 1, "watch mode redirects open Short to standard player");
+          assertEqual(navigations[0].url, "https://www.youtube.com/watch?v=xyz987", "redirected to standard player");
           assertEqual(navigations[0].opts.replace, true, "direct URL redirect uses location.replace");
           assertEqual(
             getComputedStyle(document.getElementById("shorts-shelf")).display,
-            "block",
-            "Shorts shelf is visible when hideUi=false"
+            "none",
+            "Shorts shelf is hidden by default when enabled"
           );
 
-          // In hideUi=false + watch mode, channel /shorts tab stays browsable
-          assertEqual(
-            ns.resolveShortsRedirectUrl("https://www.youtube.com/@veritasium/shorts", {
-              enabled: true,
-              hideUi: false,
-              blockUrls: true,
-              redirectMode: "watch",
-            }),
-            null,
-            "channel /shorts tab stays open when hideUi=false and redirectMode=watch"
-          );
-
-          // Test click interception (normal link, lockup card, menu button, and shadow DOM link)
-          fakeWin.location.href = "https://www.youtube.com/@veritasium/shorts";
+          // Click interception in watch mode (direct link, lockup overlay, menu button, Shadow DOM)
+          fakeWin.location.href = "https://www.youtube.com/";
           root.innerHTML = `
             <ytm-shorts-lockup-view-model id="lockup">
               <div id="lockup-overlay">Overlay</div>
@@ -395,27 +437,23 @@
             <a id="normal-link" href="/watch?v=ok456">Click Normal</a>
           `;
 
-          // Direct anchor click -> assign (replace: false) so Back works
           const shortEvent = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
           document.getElementById("short-link").dispatchEvent(shortEvent);
           assertEqual(shortEvent.defaultPrevented, true, "Short click default action prevented");
           assertEqual(navigations[1].url, "https://www.youtube.com/watch?v=click123", "Short click redirected to watch");
           assertEqual(navigations[1].opts.replace, false, "watch-mode click uses assign to preserve Back history");
 
-          // Click on lockup overlay sibling -> still intercepts via lockup fallback
           const overlayEvent = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
           document.getElementById("lockup-overlay").dispatchEvent(overlayEvent);
           assertEqual(overlayEvent.defaultPrevented, true, "Lockup overlay click intercepted");
           assertEqual(navigations[2].url, "https://www.youtube.com/watch?v=click123", "Lockup click redirected to watch");
 
-          // Click on 3-dot menu button inside lockup -> NOT intercepted
           const prevBeforeBtn = navigations.length;
           document.getElementById("menu-btn").dispatchEvent(
             new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })
           );
           assertEqual(navigations.length, prevBeforeBtn, "Menu button inside Short lockup is not intercepted");
 
-          // Click on anchor inside open Shadow DOM -> intercepted via composedPath()
           const shadowHost = document.getElementById("shadow-host");
           const shadowRoot = shadowHost.attachShadow({ mode: "open" });
           const shadowAnchor = document.createElement("a");
@@ -445,17 +483,13 @@
           blocker.close();
         });
 
-        await test("PopupController renders, updates settings, and disables dependent controls", async (root) => {
+        await test("PopupController keeps direct-link options mutually exclusive and disables when paused", async (root) => {
           root.innerHTML = `
             <span id="status-badge" class="status-badge"></span>
             <input id="toggle-enabled" type="checkbox" />
-            <section id="options-section">
-              <input id="toggle-hide-ui" type="checkbox" />
-              <input id="toggle-block-urls" type="checkbox" />
-              <fieldset id="redirect-mode-group">
-                <input id="mode-home" type="radio" name="redirectMode" value="home" />
-                <input id="mode-watch" type="radio" name="redirectMode" value="watch" />
-              </fieldset>
+            <section id="direct-links-section">
+              <input id="toggle-standard-player" type="checkbox" />
+              <input id="toggle-redirect-home" type="checkbox" />
             </section>
             <span id="feedback-text"></span>
           `;
@@ -474,24 +508,50 @@
           });
           await controller.init();
 
-          assertEqual(document.getElementById("status-badge").textContent, "Active", "initial badge Active");
-          assertEqual(document.getElementById("mode-home").checked, true, "home mode selected by default");
-
-          const modeWatch = document.getElementById("mode-watch");
-          modeWatch.checked = true;
-          modeWatch.dispatchEvent(new Event("change"));
-          await new Promise((r) => setTimeout(r, 15));
-          assertEqual((await store.load()).redirectMode, "watch", "persisted watch mode");
-
           const toggleEnabled = document.getElementById("toggle-enabled");
+          const toggleStandardPlayer = document.getElementById("toggle-standard-player");
+          const toggleRedirectHome = document.getElementById("toggle-redirect-home");
+          const directLinksSection = document.getElementById("direct-links-section");
+
+          // Default: enabled=true, redirectMode="home"
+          assertEqual(document.getElementById("status-badge").textContent, "Active", "initial badge Active");
+          assertEqual(toggleRedirectHome.checked, true, "Redirect to Home ON by default");
+          assertEqual(toggleStandardPlayer.checked, false, "Open in standard player OFF by default");
+          assertEqual(directLinksSection.classList.contains("is-disabled"), false, "Direct-links card interactive");
+
+          // Turn Open in standard player ON -> Redirect to Home turns OFF
+          toggleStandardPlayer.checked = true;
+          toggleStandardPlayer.dispatchEvent(new Event("change"));
+          await new Promise((r) => setTimeout(r, 15));
+          assertEqual((await store.load()).redirectMode, "watch", "persists redirectMode=watch");
+          assertEqual(toggleStandardPlayer.checked, true, "Open in standard player ON");
+          assertEqual(toggleRedirectHome.checked, false, "Redirect to Home turned OFF");
+
+          // Turn Open in standard player OFF -> Redirect to Home turns ON automatically
+          toggleStandardPlayer.checked = false;
+          toggleStandardPlayer.dispatchEvent(new Event("change"));
+          await new Promise((r) => setTimeout(r, 15));
+          assertEqual((await store.load()).redirectMode, "home", "flipping off switches back to home");
+          assertEqual(toggleRedirectHome.checked, true, "Redirect to Home turned ON");
+          assertEqual(toggleStandardPlayer.checked, false, "Open in standard player OFF");
+
+          // Turn Redirect to Home OFF -> Open in standard player turns ON automatically
+          toggleRedirectHome.checked = false;
+          toggleRedirectHome.dispatchEvent(new Event("change"));
+          await new Promise((r) => setTimeout(r, 15));
+          assertEqual((await store.load()).redirectMode, "watch", "flipping home off switches to watch");
+          assertEqual(toggleStandardPlayer.checked, true, "Open in standard player turned ON");
+          assertEqual(toggleRedirectHome.checked, false, "Redirect to Home OFF");
+
+          // Turn Master OFF -> card disabled, selected option stays checked
           toggleEnabled.checked = false;
           toggleEnabled.dispatchEvent(new Event("change"));
           await new Promise((r) => setTimeout(r, 15));
           assertEqual(document.getElementById("status-badge").textContent, "Paused", "badge updates to Paused");
-          assert(
-            document.getElementById("options-section").classList.contains("is-disabled"),
-            "options dimmed when paused"
-          );
+          assertEqual(directLinksSection.classList.contains("is-disabled"), true, "Direct-links card disabled");
+          assertEqual(toggleStandardPlayer.disabled, true, "Standard player toggle disabled");
+          assertEqual(toggleRedirectHome.disabled, true, "Redirect home toggle disabled");
+          assertEqual(toggleStandardPlayer.checked, true, "Selected option stays checked while paused");
 
           controller.close();
           assertEqual(onChangedEvent.size(), 0, "PopupController.close() detaches storage listener");

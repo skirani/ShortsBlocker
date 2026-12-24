@@ -2,13 +2,14 @@
 
 A lightweight, zero-dependency Chrome Extension (Manifest V3) that blocks YouTube Shorts on desktop.
 
-## Features
+## How It Works
 
-- **Zero-flash UI hiding**: Removes Shorts shelves, Short video cards (Home, Subscriptions, Search, Watch sidebar, History, Playlists), the sidebar Shorts link, channel Shorts tabs, and Shorts filter chips.
-- **Direct & SPA URL blocking**: Intercepts clicks and navigations to `/shorts`, `/shorts/<id>`, and `/<channel>/shorts` before the Shorts player opens.
-- **Configurable redirect target**: Choose between redirecting Shorts URLs to the **YouTube Home** page (`/`) or opening them in the **Standard Video Player** (`/watch?v=<id>`).
-- **Instant toggle**: Pause or customize blocking from the toolbar popup; changes apply immediately to all open YouTube tabs without reloading.
-- **Minimal permissions**: Only requests `storage` to save your preferences.
+When **Enable ShortsBlocker** is turned on, all Shorts UI across desktop YouTube (shelves, video cards, recommendations, sidebar link, channel Shorts tab, and filter chips) is hidden automatically.
+
+For direct or shared `/shorts/` links, choose one of two mutually exclusive behaviors:
+
+1. **Open in standard player**: Redirects `/shorts/<id>` links to the regular `/watch?v=<id>` video player.
+2. **Redirect to Home page** *(default)*: Never opens Shorts and redirects straight to YouTube Home (`/`).
 
 ## Install in Chrome (Load Unpacked)
 

@@ -28,8 +28,10 @@
       <section class="card master-card">
         <label class="toggle-row" for="toggle-enabled">
           <div class="toggle-copy">
-            <span class="toggle-title">Block YouTube Shorts</span>
-            <span class="toggle-desc">Applies instantly to all YouTube tabs</span>
+            <span class="toggle-title">Enable ShortsBlocker</span>
+            <span class="toggle-desc">
+              Hides all Shorts UI across YouTube tabs
+            </span>
           </div>
           <span class="switch">
             <input id="toggle-enabled" type="checkbox" checked />
@@ -38,57 +40,36 @@
         </label>
       </section>
 
-      <section id="options-section" class="card options-card">
-        <label class="toggle-row" for="toggle-hide-ui">
+      <section id="direct-links-section" class="card options-card">
+        <p class="section-label">When a /shorts/ link is opened directly</p>
+
+        <label class="toggle-row" for="toggle-standard-player">
           <div class="toggle-copy">
-            <span class="toggle-title">Hide Shorts UI</span>
+            <span class="toggle-title">Open in standard player</span>
             <span class="toggle-desc">
-              Sidebar, shelves, cards, channel tab &amp; chips
+              Redirect /shorts/ links to the normal video player
             </span>
           </div>
           <span class="switch">
-            <input id="toggle-hide-ui" type="checkbox" checked />
+            <input id="toggle-standard-player" type="checkbox" />
             <span class="slider"></span>
           </span>
         </label>
 
         <div class="divider"></div>
 
-        <label class="toggle-row" for="toggle-block-urls">
+        <label class="toggle-row" for="toggle-redirect-home">
           <div class="toggle-copy">
-            <span class="toggle-title">Redirect /shorts/ links</span>
-            <span class="toggle-desc">Intercept direct &amp; in-app Shorts links</span>
+            <span class="toggle-title">Redirect to Home page</span>
+            <span class="toggle-desc">
+              Never open Shorts; redirect directly to YouTube Home
+            </span>
           </div>
           <span class="switch">
-            <input id="toggle-block-urls" type="checkbox" checked />
+            <input id="toggle-redirect-home" type="checkbox" checked />
             <span class="slider"></span>
           </span>
         </label>
-
-        <fieldset id="redirect-mode-group" class="mode-group">
-          <legend class="mode-legend">When opening a Short URL</legend>
-          <div class="segmented" role="radiogroup" aria-label="Redirect mode">
-            <label class="segment-option">
-              <input
-                type="radio"
-                name="redirectMode"
-                value="home"
-                id="mode-home"
-                checked
-              />
-              <span>Go to Home</span>
-            </label>
-            <label class="segment-option">
-              <input
-                type="radio"
-                name="redirectMode"
-                value="watch"
-                id="mode-watch"
-              />
-              <span>Normal Player</span>
-            </label>
-          </div>
-        </fieldset>
       </section>
 
       <footer class="footer">

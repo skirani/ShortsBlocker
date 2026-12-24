@@ -1,6 +1,7 @@
 /**
- * @fileoverview Popup UI controller synchronizing interactive controls with
- * SettingsStore.
+ * @fileoverview Popup UI controller synchronizing the master toggle and the two
+ * mutually exclusive direct /shorts/ link options (Open in standard player vs
+ * Redirect to Home page) with SettingsStore.
  */
 (function initPopupModule(globalScope) {
   "use strict";
@@ -32,13 +33,10 @@
 
       this.els = {
         statusBadge: this.doc.getElementById("status-badge"),
-        optionsSection: this.doc.getElementById("options-section"),
-        redirectModeGroup: this.doc.getElementById("redirect-mode-group"),
+        directLinksSection: this.doc.getElementById("direct-links-section"),
         toggleEnabled: this.doc.getElementById("toggle-enabled"),
-        toggleHideUi: this.doc.getElementById("toggle-hide-ui"),
-        toggleBlockUrls: this.doc.getElementById("toggle-block-urls"),
-        modeHome: this.doc.getElementById("mode-home"),
-        modeWatch: this.doc.getElementById("mode-watch"),
+        toggleStandardPlayer: this.doc.getElementById("toggle-standard-player"),
+        toggleRedirectHome: this.doc.getElementById("toggle-redirect-home"),
         feedbackText: this.doc.getElementById("feedback-text"),
       };
     }
@@ -55,21 +53,15 @@
       this._listen(this.els.toggleEnabled, "change", () => {
         this._persist({ enabled: this.els.toggleEnabled.checked });
       });
-      this._listen(this.els.toggleHideUi, "change", () => {
-        this._persist({ hideUi: this.els.toggleHideUi.checked });
+
+      // Direct-link options are mutually exclusive; toggling either flips to the other.
+      this._listen(this.els.toggleStandardPlayer, "change", () => {
+        const nextMode = this.els.toggleStandardPlayer.checked ? "watch" : "home";
+        this._persist({ redirectMode: nextMode });
       });
-      this._listen(this.els.toggleBlockUrls, "change", () => {
-        this._persist({ blockUrls: this.els.toggleBlockUrls.checked });
-      });
-      this._listen(this.els.modeHome, "change", () => {
-        if (this.els.modeHome.checked) {
-          this._persist({ redirectMode: "home" });
-        }
-      });
-      this._listen(this.els.modeWatch, "change", () => {
-        if (this.els.modeWatch.checked) {
-          this._persist({ redirectMode: "watch" });
-        }
+      this._listen(this.els.toggleRedirectHome, "change", () => {
+        const nextMode = this.els.toggleRedirectHome.checked ? "home" : "watch";
+        this._persist({ redirectMode: nextMode });
       });
 
       this._unsubscribe = this.settingsStore.subscribe((updated) => {
@@ -84,24 +76,20 @@
      */
     render(settings) {
       const s = ns.normalizeSettings(settings);
+      const isMasterOff = !s.enabled;
+      const isWatch = s.redirectMode === "watch";
 
       this.els.toggleEnabled.checked = s.enabled;
-      this.els.toggleHideUi.checked = s.hideUi;
-      this.els.toggleBlockUrls.checked = s.blockUrls;
-      this.els.modeHome.checked = s.redirectMode === "home";
-      this.els.modeWatch.checked = s.redirectMode === "watch";
+      this.els.toggleStandardPlayer.checked = isWatch;
+      this.els.toggleRedirectHome.checked = !isWatch;
 
       this.els.statusBadge.textContent = s.enabled ? "Active" : "Paused";
       this.els.statusBadge.classList.toggle("status-active", s.enabled);
       this.els.statusBadge.classList.toggle("status-paused", !s.enabled);
 
-      this.els.optionsSection.classList.toggle("is-disabled", !s.enabled);
-      this.els.toggleHideUi.disabled = !s.enabled;
-      this.els.toggleBlockUrls.disabled = !s.enabled;
-
-      const disableModeGroup = !s.enabled || !s.blockUrls;
-      this.els.redirectModeGroup.classList.toggle("is-disabled", disableModeGroup);
-      this.els.redirectModeGroup.disabled = disableModeGroup;
+      this.els.directLinksSection.classList.toggle("is-disabled", isMasterOff);
+      this.els.toggleStandardPlayer.disabled = isMasterOff;
+      this.els.toggleRedirectHome.disabled = isMasterOff;
     }
 
     /**

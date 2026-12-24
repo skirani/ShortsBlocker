@@ -12,17 +12,29 @@ html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
 
 /* Sidebar & mini-sidebar Shorts navigation links */
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-guide-entry-renderer:has(a[title="Shorts"]),
+  ytd-guide-entry-renderer:has([title="Shorts"]),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-guide-entry-renderer:has([aria-label="Shorts"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-guide-entry-renderer:has(a[href="/shorts"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-guide-entry-renderer:has(a[href="/shorts/"]),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-guide-entry-renderer:has(a[href^="/shorts?"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-mini-guide-entry-renderer:has(a[title="Shorts"]),
+  ytd-guide-entry-renderer:has(a[href^="/shorts/?"]),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-mini-guide-entry-renderer:has([title="Shorts"]),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-mini-guide-entry-renderer:has([aria-label="Shorts"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-mini-guide-entry-renderer:has(a[href="/shorts"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-mini-guide-entry-renderer:has(a[href^="/shorts?"]) {
+  ytd-mini-guide-entry-renderer:has(a[href="/shorts/"]),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-mini-guide-entry-renderer:has(a[href^="/shorts?"]),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-mini-guide-entry-renderer:has(a[href^="/shorts/?"]) {
   display: none !important;
 }
 
@@ -38,23 +50,39 @@ html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-rich-shelf-renderer[is-shorts],
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-rich-shelf-renderer:has(a[href*="/shorts/"]),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-rich-shelf-renderer:has(ytm-shorts-lockup-view-model),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-rich-shelf-renderer:has(ytm-shorts-lockup-view-model-v2),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-rich-shelf-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  grid-shelf-view-model:has(a[href^="/shorts/"]),
+  ytd-rich-section-renderer:has(ytd-reel-shelf-renderer),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  grid-shelf-view-model:has(ytm-shorts-lockup-view-model),
-html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  grid-shelf-view-model:has(ytm-shorts-lockup-view-model-v2),
-html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-rich-section-renderer:has(grid-shelf-view-model a[href^="/shorts/"]),
+  ytd-rich-section-renderer:has(a[href*="/shorts/"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-rich-section-renderer:has(ytm-shorts-lockup-view-model),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-rich-section-renderer:has(ytm-shorts-lockup-view-model-v2),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-rich-section-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  grid-shelf-view-model:has(a[href*="/shorts/"]),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  grid-shelf-view-model:has(ytm-shorts-lockup-view-model),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  grid-shelf-view-model:has(ytm-shorts-lockup-view-model-v2),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-item-section-renderer:has(ytd-reel-shelf-renderer),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-item-section-renderer:has(grid-shelf-view-model a[href^="/shorts/"]),
+  ytd-item-section-renderer:has(grid-shelf-view-model a[href*="/shorts/"]),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-item-section-renderer:has(ytm-shorts-lockup-view-model),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-item-section-renderer:has(ytm-shorts-lockup-view-model-v2),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-reel-item-renderer,
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
@@ -66,7 +94,7 @@ html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
 
 /* Individual Short cards across feeds, search, watch recommendations, and playlists */
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-rich-item-renderer:has(a[href^="/shorts/"]),
+  ytd-rich-item-renderer:has(a[href*="/shorts/"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-rich-item-renderer:has(ytm-shorts-lockup-view-model),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
@@ -74,21 +102,21 @@ html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-rich-item-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-video-renderer:has(a[href^="/shorts/"]),
+  ytd-video-renderer:has(a[href*="/shorts/"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-video-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-grid-video-renderer:has(a[href^="/shorts/"]),
+  ytd-grid-video-renderer:has(a[href*="/shorts/"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-grid-video-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-compact-video-renderer:has(a[href^="/shorts/"]),
+  ytd-compact-video-renderer:has(a[href*="/shorts/"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-compact-video-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-playlist-video-renderer:has(a[href^="/shorts/"]),
+  ytd-playlist-video-renderer:has(a[href*="/shorts/"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  yt-lockup-view-model:has(a[href^="/shorts/"]) {
+  yt-lockup-view-model:has(a[href*="/shorts/"]) {
   display: none !important;
 }
 

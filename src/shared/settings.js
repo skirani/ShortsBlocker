@@ -1,6 +1,6 @@
 /**
- * @fileoverview Extension settings schema, Shorts URL resolution logic, and a
- * lifecycle-managed chrome.storage wrapper.
+ * @fileoverview Extension settings schema, effective behavior derivation,
+ * Shorts URL resolution logic, and a lifecycle-managed chrome.storage wrapper.
  */
 (function initSettingsModule(globalScope) {
   "use strict";
@@ -8,27 +8,35 @@
   const ns = (globalScope.ShortsBlocker = globalScope.ShortsBlocker || {});
 
   /**
-   * Supported redirect targets when a user navigates to a YouTube Shorts URL.
+   * Mutually exclusive actions when a /shorts/ link is opened directly.
+   * - "watch": Open /shorts/<id> in the standard /watch?v=<id> player.
+   * - "home": Never open Shorts; redirect to the YouTube Home page.
    * @readonly
-   * @type {readonly ["home", "watch"]}
+   * @type {readonly ["watch", "home"]}
    */
-  const VALID_REDIRECT_MODES = Object.freeze(["home", "watch"]);
+  const VALID_REDIRECT_MODES = Object.freeze(["watch", "home"]);
 
   /**
    * Default extension configuration.
+   * When enabled, all Shorts UI is hidden by default and direct /shorts/ links
+   * follow redirectMode ("home" or "watch").
    * @readonly
    * @typedef {object} BlockerSettings
    * @property {boolean} enabled Master switch for the extension.
-   * @property {boolean} hideUi Whether to hide Shorts shelves, cards, sidebar links, and tabs.
-   * @property {boolean} blockUrls Whether to intercept and redirect Shorts URLs.
-   * @property {"home"|"watch"} redirectMode Destination when redirecting a Short video URL.
+   * @property {"watch"|"home"} redirectMode Action for direct /shorts/ links.
    */
   const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
-    hideUi: true,
-    blockUrls: true,
     redirectMode: "home",
   });
+
+  const STORAGE_KEYS = Object.freeze([
+    "enabled",
+    "redirectMode",
+    // Legacy keys retained for seamless migration of previously saved state.
+    "mode",
+    "directLinkAction",
+  ]);
 
   const YOUTUBE_HOSTS = new Set(["www.youtube.com", "youtube.com"]);
   const SHORTS_VIDEO_PATH_RE = /^\/shorts\/([^/?#]+)\/?$/i;
@@ -37,29 +45,62 @@
     /^\/((?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+))\/shorts\/?$/i;
 
   /**
-   * Produces a validated copy of settings merged over DEFAULT_SETTINGS.
+   * Produces a validated copy of settings merged over DEFAULT_SETTINGS,
+   * migrating legacy keys if present.
    *
-   * @param {Partial<BlockerSettings>|null|undefined} raw Raw settings object.
+   * @param {Partial<BlockerSettings> & Record<string, unknown> | null | undefined} raw Raw settings object.
    * @returns {BlockerSettings} Normalized settings object.
    */
   function normalizeSettings(raw) {
     const source = raw && typeof raw === "object" ? raw : {};
+
+    const enabled =
+      typeof source.enabled === "boolean"
+        ? source.enabled
+        : DEFAULT_SETTINGS.enabled;
+
+    let redirectMode;
+    if (VALID_REDIRECT_MODES.includes(source.redirectMode)) {
+      redirectMode = source.redirectMode;
+    } else if (
+      source.mode === "normalPlayer" ||
+      source.directLinkAction === "watch"
+    ) {
+      redirectMode = "watch";
+    } else {
+      redirectMode = DEFAULT_SETTINGS.redirectMode;
+    }
+
     return {
-      enabled:
-        typeof source.enabled === "boolean"
-          ? source.enabled
-          : DEFAULT_SETTINGS.enabled,
-      hideUi:
-        typeof source.hideUi === "boolean"
-          ? source.hideUi
-          : DEFAULT_SETTINGS.hideUi,
-      blockUrls:
-        typeof source.blockUrls === "boolean"
-          ? source.blockUrls
-          : DEFAULT_SETTINGS.blockUrls,
-      redirectMode: VALID_REDIRECT_MODES.includes(source.redirectMode)
-        ? source.redirectMode
-        : DEFAULT_SETTINGS.redirectMode,
+      enabled,
+      redirectMode,
+    };
+  }
+
+  /**
+   * Derives the effective DOM hiding and URL redirection flags from settings.
+   * Whenever enabled is true, all Shorts UI is hidden and direct /shorts/ links
+   * are redirected according to redirectMode.
+   *
+   * @param {Partial<BlockerSettings>|null|undefined} settings Raw or normalized settings.
+   * @returns {{ enabled: boolean, hideUi: boolean, blockUrls: boolean, redirectMode: "watch"|"home" }} Effective behavior flags.
+   */
+  function deriveEffectiveBehavior(settings) {
+    const normalized = normalizeSettings(settings);
+    if (!normalized.enabled) {
+      return {
+        enabled: false,
+        hideUi: false,
+        blockUrls: false,
+        redirectMode: normalized.redirectMode,
+      };
+    }
+
+    return {
+      enabled: true,
+      hideUi: true,
+      blockUrls: true,
+      redirectMode: normalized.redirectMode,
     };
   }
 
@@ -68,7 +109,7 @@
    * destination according to the active settings, or null if no redirect applies.
    *
    * @param {string} urlString Full or relative URL string.
-   * @param {BlockerSettings} settings Active blocker settings.
+   * @param {Partial<BlockerSettings>} settings Active blocker settings.
    * @param {string} [baseUrl="https://www.youtube.com"] Base URL used for relative paths.
    * @returns {string|null} Absolute redirect URL, or null if URL should not be redirected.
    */
@@ -77,8 +118,8 @@
     settings,
     baseUrl = "https://www.youtube.com"
   ) {
-    const normalized = normalizeSettings(settings);
-    if (!normalized.enabled || !normalized.blockUrls || !urlString) {
+    const effective = deriveEffectiveBehavior(settings);
+    if (!effective.enabled || !effective.blockUrls || !urlString) {
       return null;
     }
 
@@ -105,7 +146,7 @@
     const videoMatch = SHORTS_VIDEO_PATH_RE.exec(pathname);
     if (videoMatch) {
       const videoId = decodeURIComponent(videoMatch[1]);
-      if (normalized.redirectMode === "watch" && videoId) {
+      if (effective.redirectMode === "watch" && videoId) {
         const watchUrl = new URL("/watch", parsed.origin);
         watchUrl.searchParams.set("v", videoId);
         const startTime = parsed.searchParams.get("t");
@@ -119,11 +160,6 @@
 
     const channelMatch = CHANNEL_SHORTS_PATH_RE.exec(pathname);
     if (channelMatch) {
-      // Allow browsing a channel's Shorts tab when UI hiding is off and watch-mode is active,
-      // so users can still pick Shorts from a channel and open them in the normal player.
-      if (!normalized.hideUi && normalized.redirectMode === "watch") {
-        return null;
-      }
       return `${parsed.origin}/${channelMatch[1]}`;
     }
 
@@ -181,7 +217,7 @@
       }
 
       try {
-        const stored = await this.storageArea.get(DEFAULT_SETTINGS);
+        const stored = await this.storageArea.get([...STORAGE_KEYS]);
         return normalizeSettings(stored);
       } catch (err) {
         this.logger.warn("Failed to load settings from storage; using defaults", {
@@ -286,9 +322,10 @@
     }
   }
 
-  ns.DEFAULT_SETTINGS = DEFAULT_SETTINGS;
   ns.VALID_REDIRECT_MODES = VALID_REDIRECT_MODES;
+  ns.DEFAULT_SETTINGS = DEFAULT_SETTINGS;
   ns.normalizeSettings = normalizeSettings;
+  ns.deriveEffectiveBehavior = deriveEffectiveBehavior;
   ns.resolveShortsRedirectUrl = resolveShortsRedirectUrl;
   ns.SettingsStore = SettingsStore;
 })(globalThis);

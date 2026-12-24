@@ -80,6 +80,7 @@
         logger || new ns.StructuredLogger({ component: "ShortsDomBlocker" });
 
       this.settings = ns.normalizeSettings(ns.DEFAULT_SETTINGS);
+      this.effective = ns.deriveEffectiveBehavior(this.settings);
       this._started = false;
       this._redirectsEnabled = false;
       this._observer = null;
@@ -119,6 +120,15 @@
         this._observer.observe(this.doc.documentElement, {
           childList: true,
           subtree: true,
+          attributes: true,
+          attributeFilter: [
+            "href",
+            "title",
+            "aria-label",
+            "is-shorts",
+            "overlay-style",
+            "tab-title",
+          ],
         });
       }
     }
@@ -132,14 +142,15 @@
      */
     applySettings(nextSettings, { deferRedirect = false } = {}) {
       this.settings = ns.normalizeSettings(nextSettings);
+      this.effective = ns.deriveEffectiveBehavior(this.settings);
       this._redirectsEnabled = !deferRedirect;
       this._syncRootAttributes();
 
-      if (this._redirectsEnabled && this.settings.enabled && this.settings.blockUrls) {
+      if (this._redirectsEnabled && this.effective.enabled && this.effective.blockUrls) {
         this.checkAndRedirect();
       }
 
-      if (this.settings.enabled && this.settings.hideUi) {
+      if (this.effective.enabled && this.effective.hideUi) {
         this.scanDocument();
       } else {
         this.clearHiddenMarkers();
@@ -154,9 +165,9 @@
       if (!root) {
         return;
       }
-      root.dataset.shortsBlockerEnabled = String(this.settings.enabled);
-      root.dataset.shortsBlockerHideUi = String(this.settings.hideUi);
-      root.dataset.shortsBlockerBlockUrls = String(this.settings.blockUrls);
+      root.dataset.shortsBlockerEnabled = String(this.effective.enabled);
+      root.dataset.shortsBlockerHideUi = String(this.effective.hideUi);
+      root.dataset.shortsBlockerBlockUrls = String(this.effective.blockUrls);
     }
 
     /**
@@ -181,7 +192,7 @@
       this.logger.info("Redirecting blocked YouTube Shorts URL", {
         from: currentUrl,
         to: targetUrl,
-        redirectMode: this.settings.redirectMode,
+        redirectMode: this.effective.redirectMode,
       });
       this.navigate(targetUrl, { replace: true });
       return true;
@@ -195,7 +206,7 @@
      * @returns {number} Count of elements newly marked hidden during this scan.
      */
     scanDocument(root = this.doc) {
-      if (!this.settings.enabled || !this.settings.hideUi || !root) {
+      if (!this.effective.enabled || !this.effective.hideUi || !root) {
         return 0;
       }
 
@@ -207,16 +218,25 @@
         }
       };
 
-      // 1. Sidebar & mini-guide entries labeled "Shorts" or linking to /shorts.
+      // 1. Sidebar & mini-guide entries labeled "Shorts" or linking to /shorts (with or without trailing slash).
       for (const entry of root.querySelectorAll(GUIDE_ENTRY_SELECTOR)) {
         const anchor = entry.querySelector("a");
         const href = anchor ? anchor.getAttribute("href") || "" : "";
-        const title = anchor ? normalizeLabel(anchor.getAttribute("title")) : "";
+        const anchorTitle = anchor ? normalizeLabel(anchor.getAttribute("title")) : "";
+        const anchorAria = anchor ? normalizeLabel(anchor.getAttribute("aria-label")) : "";
+        const entryTitle = normalizeLabel(entry.getAttribute("title"));
+        const entryAria = normalizeLabel(entry.getAttribute("aria-label"));
+        const labelEl = entry.querySelector("yt-formatted-string.title, .title, span.title");
+        const labelText = labelEl ? normalizeLabel(labelEl.textContent) : "";
         const text = normalizeLabel(entry.textContent);
+        const isShortsHref = /^(?:https?:\/\/(?:www\.)?youtube\.com)?\/shorts(?:\/|\?|$)/i.test(href);
         if (
-          href === "/shorts" ||
-          href.startsWith("/shorts?") ||
-          title === "shorts" ||
+          isShortsHref ||
+          anchorTitle === "shorts" ||
+          anchorAria === "shorts" ||
+          entryTitle === "shorts" ||
+          entryAria === "shorts" ||
+          labelText === "shorts" ||
           text === "shorts"
         ) {
           hideElement(entry);
@@ -239,18 +259,19 @@
         }
       }
 
-      // 4. Short cards and shelves identified via /shorts/ links or Shorts badge overlays.
+      // 4. Short cards and shelves identified via /shorts/ links, Shorts lockups, or Shorts badges.
       const shortMarkers = root.querySelectorAll(
-        'a[href^="/shorts/"], ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]'
+        'a[href*="/shorts/"], ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]'
       );
       for (const marker of shortMarkers) {
+        const richSection = marker.closest("ytd-rich-section-renderer");
+        if (richSection) {
+          hideElement(richSection);
+        }
+
         const shelf = marker.closest(SHELF_CONTAINER_SELECTOR);
         if (shelf) {
           hideElement(shelf);
-          const richSection = shelf.closest("ytd-rich-section-renderer");
-          if (richSection) {
-            hideElement(richSection);
-          }
           continue;
         }
 
@@ -260,8 +281,10 @@
         }
       }
 
-      // 5. Shelves explicitly titled "Shorts" (catches placeholder or skeleton shelves).
-      for (const shelf of root.querySelectorAll(SHELF_CONTAINER_SELECTOR)) {
+      // 5. Shelves and rich sections explicitly titled "Shorts" (catches placeholder or skeleton shelves).
+      for (const shelf of root.querySelectorAll(
+        `${SHELF_CONTAINER_SELECTOR}, ytd-rich-section-renderer`
+      )) {
         if (shelf.hasAttribute("is-shorts")) {
           hideElement(shelf);
           const richSection = shelf.closest("ytd-rich-section-renderer");
@@ -271,7 +294,7 @@
           continue;
         }
         const titleEl = shelf.querySelector(
-          "#title, #title-text, h2, .yt-shelf-header-layout__title"
+          "#title, #title-text, h2, .yt-shelf-header-layout__title, yt-shelf-header-layout h2"
         );
         if (titleEl && normalizeLabel(titleEl.textContent) === "shorts") {
           hideElement(shelf);
@@ -301,12 +324,12 @@
      * Handles YouTube SPA navigation and browser history events.
      */
     _handleNavigationEvent() {
-      if (this._redirectsEnabled && this.settings.enabled && this.settings.blockUrls) {
+      if (this._redirectsEnabled && this.effective.enabled && this.effective.blockUrls) {
         if (this.checkAndRedirect()) {
           return;
         }
       }
-      if (this.settings.enabled && this.settings.hideUi) {
+      if (this.effective.enabled && this.effective.hideUi) {
         this._scheduleScan();
       }
     }
@@ -364,8 +387,8 @@
     _handleClick(event) {
       if (
         !this._redirectsEnabled ||
-        !this.settings.enabled ||
-        !this.settings.blockUrls ||
+        !this.effective.enabled ||
+        !this.effective.blockUrls ||
         event.defaultPrevented ||
         event.button !== 0 ||
         event.metaKey ||
@@ -400,7 +423,7 @@
 
       const currentHref = this.win.location ? this.win.location.href : "";
       if (redirectUrl !== currentHref) {
-        const shouldReplace = this.settings.redirectMode !== "watch";
+        const shouldReplace = this.effective.redirectMode !== "watch";
         this.logger.info("Intercepted click on YouTube Shorts link", {
           href: rawHref,
           to: redirectUrl,
@@ -415,14 +438,14 @@
      * batched DOM scan.
      */
     _handleMutations() {
-      if (!this.settings.enabled) {
+      if (!this.effective.enabled) {
         return;
       }
 
       const currentUrl = this.win.location ? this.win.location.href : "";
       if (
         this._redirectsEnabled &&
-        this.settings.blockUrls &&
+        this.effective.blockUrls &&
         currentUrl &&
         currentUrl !== this._lastUrl
       ) {
@@ -431,7 +454,7 @@
         }
       }
 
-      if (this.settings.hideUi) {
+      if (this.effective.hideUi) {
         this._scheduleScan();
       }
     }

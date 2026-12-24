@@ -1,12 +1,10 @@
 :root {
   --bg: #0f0f12;
   --surface: #1a1a20;
-  --surface-hover: #22222a;
   --border: #2c2c36;
   --text: #f4f4f6;
   --text-muted: #9b9ba7;
   --accent: #e52430;
-  --accent-soft: rgba(229, 36, 48, 0.16);
   --success: #22c55e;
   --success-soft: rgba(34, 197, 94, 0.15);
   --paused: #a1a1aa;
@@ -19,7 +17,7 @@
 
 body {
   margin: 0;
-  width: 320px;
+  width: 332px;
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -88,11 +86,21 @@ body {
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px;
+  transition: opacity 0.15s ease;
 }
 
-.options-card.is-disabled {
-  opacity: 0.5;
+.card.is-disabled {
+  opacity: 0.45;
   pointer-events: none;
+}
+
+.section-label {
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
 }
 
 .toggle-row {
@@ -170,68 +178,6 @@ body {
 .switch input:focus-visible + .slider {
   outline: 2px solid #ffffff;
   outline-offset: 2px;
-}
-
-.mode-group {
-  border: 0;
-  margin: 12px 0 0;
-  padding: 0;
-}
-
-.mode-group.is-disabled {
-  opacity: 0.45;
-  pointer-events: none;
-}
-
-.mode-legend {
-  font-size: 11.5px;
-  color: var(--text-muted);
-  margin-bottom: 6px;
-  padding: 0;
-}
-
-.segmented {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  background: var(--bg);
-  padding: 4px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-}
-
-.segment-option {
-  position: relative;
-  display: block;
-  cursor: pointer;
-}
-
-.segment-option input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.segment-option span {
-  display: block;
-  text-align: center;
-  padding: 6px 8px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-muted);
-  transition: background-color 0.14s ease, color 0.14s ease;
-}
-
-.segment-option input:checked + span {
-  background: var(--accent-soft);
-  color: #ff6b74;
-  font-weight: 600;
-}
-
-.segment-option input:focus-visible + span {
-  outline: 2px solid #ffffff;
-  outline-offset: 1px;
 }
 
 .footer {
