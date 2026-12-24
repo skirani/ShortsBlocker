@@ -388,6 +388,41 @@
           blocker.close();
         });
 
+        await test("Mixed homepage shelves stay visible while their Short cards are hidden", (root) => {
+          root.innerHTML = `
+            <ytd-rich-section-renderer id="mixed-section">
+              <ytd-rich-shelf-renderer id="mixed-shelf">
+                <ytd-rich-item-renderer id="mixed-regular"><a href="/watch?v=reg1">Regular</a></ytd-rich-item-renderer>
+                <ytd-rich-item-renderer id="mixed-short">
+                  <ytm-shorts-lockup-view-model><a href="/shorts/mix1">Short</a></ytm-shorts-lockup-view-model>
+                </ytd-rich-item-renderer>
+              </ytd-rich-shelf-renderer>
+            </ytd-rich-section-renderer>
+            <ytd-rich-section-renderer id="shorts-only-section">
+              <ytd-rich-shelf-renderer id="shorts-only-shelf">
+                <ytd-rich-item-renderer><a href="/shorts/only1">Short</a></ytd-rich-item-renderer>
+              </ytd-rich-shelf-renderer>
+            </ytd-rich-section-renderer>
+          `;
+          const blocker = new ns.ShortsDomBlocker({
+            win: window,
+            doc: document,
+            navigate: () => {},
+            logger: silentLogger,
+          });
+          blocker.start(ns.DEFAULT_SETTINGS);
+
+          const isHidden = (id) => getComputedStyle(document.getElementById(id)).display === "none";
+          assertEqual(isHidden("mixed-section"), false, "Mixed rich section stays visible");
+          assertEqual(isHidden("mixed-shelf"), false, "Mixed rich shelf stays visible");
+          assertEqual(isHidden("mixed-regular"), false, "Regular video in mixed shelf stays visible");
+          assertEqual(isHidden("mixed-short"), true, "Short card in mixed shelf is hidden");
+          assertEqual(isHidden("shorts-only-shelf"), true, "Shorts-only shelf is hidden");
+          assertEqual(isHidden("shorts-only-section"), true, "Shorts-only section is hidden");
+
+          blocker.close();
+        });
+
         await test("ShortsDomBlocker unhides cards that YouTube recycles for regular videos", async (root) => {
           root.innerHTML = `
             <ytd-video-renderer id="recycled-card">
