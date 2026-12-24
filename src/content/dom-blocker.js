@@ -260,18 +260,18 @@
       }
 
       // 4. Short cards and shelves identified via /shorts/ links, Shorts lockups, or Shorts badges.
+      // Never hide containers that also hold regular /watch videos (such as search result sections).
       const shortMarkers = root.querySelectorAll(
         'a[href*="/shorts/"], ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]'
       );
       for (const marker of shortMarkers) {
-        const richSection = marker.closest("ytd-rich-section-renderer");
-        if (richSection) {
-          hideElement(richSection);
-        }
-
         const shelf = marker.closest(SHELF_CONTAINER_SELECTOR);
-        if (shelf) {
+        if (shelf && !shelf.querySelector('a[href^="/watch"]')) {
           hideElement(shelf);
+          const richSection = shelf.closest("ytd-rich-section-renderer");
+          if (richSection && !richSection.querySelector('a[href^="/watch"]')) {
+            hideElement(richSection);
+          }
           continue;
         }
 
@@ -470,7 +470,7 @@
       this._pendingTimeout = this.win.setTimeout(() => {
         this._pendingTimeout = null;
         this.scanDocument();
-      }, 16);
+      }, 100);
     }
 
     /**

@@ -11,6 +11,7 @@
       ytd-reel-shelf-renderer,
       ytd-rich-shelf-renderer,
       ytd-rich-section-renderer,
+      ytd-item-section-renderer,
       grid-shelf-view-model,
       ytd-video-renderer,
       ytd-rich-item-renderer,
@@ -278,6 +279,16 @@
                 <a href="/shorts/short001">Short 1</a>
               </grid-shelf-view-model>
             </ytd-rich-section-renderer>
+            <ytd-item-section-renderer id="search-results-section">
+              <ytd-video-renderer id="search-normal-video">
+                <a href="/watch?v=normalSearch1">Normal Search Result</a>
+              </ytd-video-renderer>
+              <grid-shelf-view-model id="search-shorts-shelf">
+                <ytm-shorts-lockup-view-model-v2>
+                  <a href="/shorts/searchShort1">Search Short</a>
+                </ytm-shorts-lockup-view-model-v2>
+              </grid-shelf-view-model>
+            </ytd-item-section-renderer>
             <ytd-video-renderer id="normal-video">
               <a href="/watch?v=normal123">Regular Video</a>
             </ytd-video-renderer>
@@ -309,6 +320,9 @@
           assertEqual(isHidden("shorts-section"), true, "is-shorts rich section is hidden");
           assertEqual(isHidden("shorts-section-no-attr"), true, "rich section without is-shorts attr is hidden");
           assertEqual(isHidden("grid-shorts-section"), true, "grid-shelf Shorts section is hidden");
+          assertEqual(isHidden("search-results-section"), false, "Search ytd-item-section-renderer stays visible");
+          assertEqual(isHidden("search-normal-video"), false, "Normal search video inside mixed section stays visible");
+          assertEqual(isHidden("search-shorts-shelf"), true, "Shorts shelf inside search section is hidden");
           assertEqual(isHidden("normal-video"), false, "Regular video remains visible");
           assertEqual(isHidden("short-video-card"), true, "Short video card is hidden");
           assertEqual(isHidden("short-badge-card"), true, "SHORTS overlay badge card is hidden");
@@ -343,13 +357,13 @@
           recycledEntry.appendChild(recycledAnchor);
           root.appendChild(recycledEntry);
 
-          await new Promise((r) => setTimeout(r, 40));
+          await new Promise((r) => setTimeout(r, 130));
           assertEqual(getComputedStyle(recycledEntry).display, "block", "Un-hydrated entry starts visible");
 
           recycledAnchor.setAttribute("aria-label", "Shorts");
           recycledAnchor.setAttribute("href", "/shorts/");
 
-          await new Promise((r) => setTimeout(r, 40));
+          await new Promise((r) => setTimeout(r, 130));
           assertEqual(
             dynamicCard.getAttribute(ns.HIDDEN_ATTR),
             "true",
