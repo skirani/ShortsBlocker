@@ -393,7 +393,9 @@
 
     /**
      * Intercepts unmodified primary clicks on Shorts links before YouTube's
-     * SPA router navigates into the Shorts player.
+     * SPA router navigates into the Shorts player. In "home" mode the click is
+     * blocked and the user stays on the current page; in "watch" mode the link
+     * opens in the standard player while preserving Back history.
      *
      * @param {MouseEvent} event Capture-phase click event.
      */
@@ -434,15 +436,20 @@
       event.preventDefault();
       event.stopImmediatePropagation();
 
+      if (this.effective.redirectMode !== "watch") {
+        this.logger.info("Blocked click on YouTube Shorts link; staying on current page", {
+          href: rawHref,
+        });
+        return;
+      }
+
       const currentHref = this.win.location ? this.win.location.href : "";
       if (redirectUrl !== currentHref) {
-        const shouldReplace = this.effective.redirectMode !== "watch";
-        this.logger.info("Intercepted click on YouTube Shorts link", {
+        this.logger.info("Opening YouTube Shorts link in standard player", {
           href: rawHref,
           to: redirectUrl,
-          replace: shouldReplace,
         });
-        this.navigate(redirectUrl, { replace: shouldReplace });
+        this.navigate(redirectUrl, { replace: false });
       }
     }
 

@@ -454,6 +454,59 @@
           blocker.close();
         });
 
+        await test("Home mode blocks Short link clicks and stays on the current page", (root) => {
+          const navigations = [];
+          const fakeWin = {
+            location: { href: "https://www.youtube.com/watch?v=current1", origin: "https://www.youtube.com" },
+            addEventListener: window.addEventListener.bind(window),
+            removeEventListener: window.removeEventListener.bind(window),
+            MutationObserver: window.MutationObserver,
+            setTimeout: window.setTimeout.bind(window),
+            clearTimeout: window.clearTimeout.bind(window),
+          };
+          const blocker = new ns.ShortsDomBlocker({
+            win: fakeWin,
+            doc: document,
+            navigate: (url, opts) => navigations.push({ url, opts }),
+            logger: silentLogger,
+          });
+          blocker.start({ enabled: true, redirectMode: "home" });
+          assertEqual(navigations.length, 0, "Being on a watch page does not trigger a redirect");
+
+          root.innerHTML = `
+            <a id="comment-short" href="/shorts/fromComment1">Short in a comment</a>
+            <a id="channel-shorts" href="/@someone/shorts">Channel Shorts tab</a>
+            <a id="regular-link" href="/watch?v=other1">Regular</a>
+          `;
+
+          const shortClick = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+          document.getElementById("comment-short").dispatchEvent(shortClick);
+          assertEqual(shortClick.defaultPrevented, true, "Short click is blocked");
+
+          const channelClick = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+          document.getElementById("channel-shorts").dispatchEvent(channelClick);
+          assertEqual(channelClick.defaultPrevented, true, "Channel Shorts tab click is blocked");
+
+          assertEqual(navigations.length, 0, "Home mode clicks never navigate away from the current page");
+
+          const regularLink = document.getElementById("regular-link");
+          regularLink.addEventListener("click", (e) => e.preventDefault(), { once: true });
+          const regularClick = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+          let reachedPage = false;
+          document.addEventListener("click", () => { reachedPage = true; }, { once: true });
+          regularLink.dispatchEvent(regularClick);
+          assertEqual(reachedPage, true, "Regular link click is not stopped by the blocker");
+
+          // Direct landing on a Short in home mode still redirects to Home
+          fakeWin.location.href = "https://www.youtube.com/shorts/direct1";
+          blocker.applySettings({ enabled: true, redirectMode: "home" });
+          assertEqual(navigations.length, 1, "Direct Short URL still redirects");
+          assertEqual(navigations[0].url, "https://www.youtube.com/", "Direct Short URL redirects to Home");
+          assertEqual(navigations[0].opts.replace, true, "Direct redirect replaces the Short in history");
+
+          blocker.close();
+        });
+
         await test("ShortsDomBlocker defers redirect until hydrated and handles watch-mode clicks", async (root) => {
           const navigations = [];
           const fakeWin = {
