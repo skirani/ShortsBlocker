@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ShortsBlocker for YouTube</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="header">
+        <div class="brand">
+          <img
+            src="../../icons/icon48.png"
+            alt="ShortsBlocker icon"
+            class="brand-icon"
+            width="28"
+            height="28"
+          />
+          <div>
+            <h1 class="brand-title">ShortsBlocker</h1>
+            <p class="brand-subtitle">Desktop YouTube</p>
+          </div>
+        </div>
+        <span id="status-badge" class="status-badge status-active">Active</span>
+      </header>
+
+      <section class="card master-card">
+        <label class="toggle-row" for="toggle-enabled">
+          <div class="toggle-copy">
+            <span class="toggle-title">Block YouTube Shorts</span>
+            <span class="toggle-desc">Applies instantly to all YouTube tabs</span>
+          </div>
+          <span class="switch">
+            <input id="toggle-enabled" type="checkbox" checked />
+            <span class="slider"></span>
+          </span>
+        </label>
+      </section>
+
+      <section id="options-section" class="card options-card">
+        <label class="toggle-row" for="toggle-hide-ui">
+          <div class="toggle-copy">
+            <span class="toggle-title">Hide Shorts UI</span>
+            <span class="toggle-desc">
+              Sidebar, shelves, cards, channel tab &amp; chips
+            </span>
+          </div>
+          <span class="switch">
+            <input id="toggle-hide-ui" type="checkbox" checked />
+            <span class="slider"></span>
+          </span>
+        </label>
+
+        <div class="divider"></div>
+
+        <label class="toggle-row" for="toggle-block-urls">
+          <div class="toggle-copy">
+            <span class="toggle-title">Redirect /shorts/ links</span>
+            <span class="toggle-desc">Intercept direct &amp; in-app Shorts links</span>
+          </div>
+          <span class="switch">
+            <input id="toggle-block-urls" type="checkbox" checked />
+            <span class="slider"></span>
+          </span>
+        </label>
+
+        <fieldset id="redirect-mode-group" class="mode-group">
+          <legend class="mode-legend">When opening a Short URL</legend>
+          <div class="segmented" role="radiogroup" aria-label="Redirect mode">
+            <label class="segment-option">
+              <input
+                type="radio"
+                name="redirectMode"
+                value="home"
+                id="mode-home"
+                checked
+              />
+              <span>Go to Home</span>
+            </label>
+            <label class="segment-option">
+              <input
+                type="radio"
+                name="redirectMode"
+                value="watch"
+                id="mode-watch"
+              />
+              <span>Normal Player</span>
+            </label>
+          </div>
+        </fieldset>
+      </section>
+
+      <footer class="footer">
+        <span id="feedback-text" class="feedback-text">
+          Settings sync automatically.
+        </span>
+      </footer>
+    </main>
+
+    <script src="../shared/logger.js"></script>
+    <script src="../shared/settings.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
