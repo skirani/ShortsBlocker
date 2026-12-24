@@ -145,7 +145,13 @@
 
     const videoMatch = SHORTS_VIDEO_PATH_RE.exec(pathname);
     if (videoMatch) {
-      const videoId = decodeURIComponent(videoMatch[1]);
+      let videoId = "";
+      try {
+        videoId = decodeURIComponent(videoMatch[1]);
+      } catch (_err) {
+        // Malformed percent-encoding: fall back to redirecting to Home.
+        videoId = "";
+      }
       if (effective.redirectMode === "watch" && videoId) {
         const watchUrl = new URL("/watch", parsed.origin);
         watchUrl.searchParams.set("v", videoId);

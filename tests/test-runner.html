@@ -199,6 +199,11 @@
             "shorts root always redirects to Home"
           );
           assertEqual(
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/shorts/%E0%A4%A", watchMode),
+            "https://www.youtube.com/",
+            "malformed percent-encoded Short ID falls back to Home instead of throwing"
+          );
+          assertEqual(
             ns.resolveShortsRedirectUrl("https://www.youtube.com/@veritasium/shorts", watchMode),
             "https://www.youtube.com/@veritasium",
             "watch mode redirects channel Shorts tab to channel root"
