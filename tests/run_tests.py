@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Automated verification suite for ShortsBlocker Chrome Extension.
+
+Validates manifest.json integrity, verifies all JS files parse cleanly, and
+runs the DOM/CSS/unit test suite inside an isolated temporary headless Chrome
+profile (never touching the user's live browser profile).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def validate_manifest() -> list[str]:
+    """Validates manifest.json schema and checks that all referenced assets exist."""
+    errors: list[str] = []
+    manifest_path = ROOT / "manifest.json"
+    if not manifest_path.is_file():
+        return ["manifest.json is missing"]
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("manifest_version") != 3:
+        errors.append(f"Expected manifest_version 3, got {manifest.get('manifest_version')}")
+
+    for size, rel_path in manifest.get("icons", {}).items():
+        if not (ROOT / rel_path).is_file():
+            errors.append(f"Missing icon ({size}): {rel_path}")
+
+    popup_path = manifest.get("action", {}).get("default_popup")
+    if popup_path and not (ROOT / popup_path).is_file():
+        errors.append(f"Missing popup HTML: {popup_path}")
+
+    sw_path = manifest.get("background", {}).get("service_worker")
+    if sw_path and not (ROOT / sw_path).is_file():
+        errors.append(f"Missing service worker: {sw_path}")
+
+    for idx, cs in enumerate(manifest.get("content_scripts", [])):
+        for asset in cs.get("css", []) + cs.get("js", []):
+            if not (ROOT / asset).is_file():
+                errors.append(f"Missing content_scripts[{idx}] asset: {asset}")
+
+    return errors
+
+
+def run_chrome_dom_tests() -> dict:
+    """Runs tests/test-runner.html in isolated headless Chrome and returns parsed results."""
+    runner_url = (ROOT / "tests" / "test-runner.html").as_uri()
+    with tempfile.TemporaryDirectory(prefix="shortsblocker-test-chrome-") as tmp_profile:
+        cmd = [
+            "google-chrome",
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--disable-extensions",
+            f"--user-data-dir={tmp_profile}",
+            "--virtual-time-budget=5000",
+            "--dump-dom",
+            runner_url,
+        ]
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"Headless Chrome exited with {proc.returncode}:\n{proc.stderr}"
+            )
+
+        match = re.search(
+            r'<pre id="test-results">(.*?)</pre>',
+            proc.stdout,
+            flags=re.DOTALL,
+        )
+        if not match or not match.group(1).strip():
+            raise RuntimeError(
+                f"Could not find test results in Chrome DOM output:\n{proc.stdout[:1000]}"
+            )
+        return json.loads(match.group(1))
+
+
+def validate_all_js_syntax() -> list[str]:
+    """Parses every JS file under src/ in isolated headless Chrome to catch syntax errors."""
+    js_files = sorted((ROOT / "src").rglob("*.js"))
+    payload = [
+        {"path": str(p.relative_to(ROOT)), "code": p.read_text(encoding="utf-8")}
+        for p in js_files
+    ]
+    html = f"""<!DOCTYPE html>
+<html><body><pre id="syntax-out"></pre>
+<script>
+const files = {json.dumps(payload)};
+const errors = [];
+for (const f of files) {{
+  try {{
+    new Function(f.code);
+  }} catch (err) {{
+    errors.push(`${{f.path}}: ${{err.message}}`);
+  }}
+}}
+document.getElementById("syntax-out").textContent = JSON.stringify(errors);
+</script></body></html>"""
+
+    with tempfile.TemporaryDirectory(prefix="shortsblocker-syntax-") as tmp_dir:
+        check_html = Path(tmp_dir) / "syntax.html"
+        check_html.write_text(html, encoding="utf-8")
+        profile_dir = Path(tmp_dir) / "profile"
+        proc = subprocess.run(
+            [
+                "google-chrome",
+                "--headless=new",
+                "--no-sandbox",
+                "--disable-gpu",
+                f"--user-data-dir={profile_dir}",
+                "--dump-dom",
+                check_html.as_uri(),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        match = re.search(
+            r'<pre id="syntax-out">(.*?)</pre>',
+            proc.stdout,
+            flags=re.DOTALL,
+        )
+        if not match:
+            return [f"Syntax check failed to execute: {proc.stderr}"]
+        return json.loads(match.group(1))
+
+
+def main() -> int:
+    """Executes all verification checks and prints a structured summary."""
+    manifest_errors = validate_manifest()
+    if manifest_errors:
+        print("Manifest validation FAILED:")
+        for err in manifest_errors:
+            print(f"  - {err}")
+        return 1
+    print("[PASS] manifest.json and asset references valid")
+
+    syntax_errors = validate_all_js_syntax()
+    if syntax_errors:
+        print("JS syntax validation FAILED:")
+        for err in syntax_errors:
+            print(f"  - {err}")
+        return 1
+    print("[PASS] All src/**/*.js files parsed cleanly in Chromium V8")
+
+    summary = run_chrome_dom_tests()
+    for item in summary["results"]:
+        prefix = "[PASS]" if item["status"] == "PASS" else "[FAIL]"
+        print(f"{prefix} {item['name']}")
+        if item.get("error"):
+            print(f"       {item['error']}")
+
+    print(
+        f"\nSummary: {summary['passed']}/{summary['total']} passed, "
+        f"{summary['failed']} failed"
+    )
+    return 0 if summary["failed"] == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

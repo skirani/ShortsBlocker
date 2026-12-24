@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>ShortsBlocker Test Suite</title>
+    <link rel="stylesheet" href="../src/content/shorts-blocker.css" />
+    <style>
+      /* Give custom elements explicit block display so computed display tests are unambiguous */
+      ytd-guide-entry-renderer,
+      ytd-mini-guide-entry-renderer,
+      ytd-reel-shelf-renderer,
+      ytd-rich-shelf-renderer,
+      ytd-rich-section-renderer,
+      grid-shelf-view-model,
+      ytd-video-renderer,
+      ytd-rich-item-renderer,
+      yt-tab-shape,
+      yt-chip-cloud-chip-renderer,
+      ytd-shorts {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="fixture-root"></div>
+    <pre id="test-results"></pre>
+
+    <script src="../src/shared/logger.js"></script>
+    <script src="../src/shared/settings.js"></script>
+    <script src="../src/content/dom-blocker.js"></script>
+    <script src="../src/popup/popup.js"></script>
+    <script>
+      (async function runSuite() {
+        "use strict";
+
+        const ns = globalThis.ShortsBlocker;
+        const results = [];
+
+        /**
+         * Asserts a truthy condition.
+         *
+         * @param {unknown} cond Condition to verify.
+         * @param {string} msg Failure message.
+         */
+        function assert(cond, msg) {
+          if (!cond) {
+            throw new Error(msg || "Assertion failed");
+          }
+        }
+
+        /**
+         * Asserts strict equality between actual and expected values.
+         *
+         * @param {unknown} actual Actual value.
+         * @param {unknown} expected Expected value.
+         * @param {string} msg Failure message.
+         */
+        function assertEqual(actual, expected, msg) {
+          if (actual !== expected) {
+            throw new Error(
+              `${msg || "Not equal"}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`
+            );
+          }
+        }
+
+        /**
+         * Registers and executes a named test case.
+         *
+         * @param {string} name Test case name.
+         * @param {() => void | Promise<void>} fn Test body.
+         */
+        async function test(name, fn) {
+          const fixtureRoot = document.getElementById("fixture-root");
+          fixtureRoot.innerHTML = "";
+          delete document.documentElement.dataset.shortsBlockerEnabled;
+          delete document.documentElement.dataset.shortsBlockerHideUi;
+          delete document.documentElement.dataset.shortsBlockerBlockUrls;
+          try {
+            await fn(fixtureRoot);
+            results.push({ name, status: "PASS" });
+          } catch (err) {
+            results.push({
+              name,
+              status: "FAIL",
+              error: err && err.stack ? err.stack : String(err),
+            });
+          }
+        }
+
+        /**
+         * Creates an in-memory mock Chrome storage area and change event.
+         *
+         * @param {Record<string, unknown>} [initialData] Seed data.
+         * @returns {{ storageArea: object, onChangedEvent: object }}
+         */
+        function createMockStorage(initialData = {}) {
+          let data = { ...initialData };
+          const listeners = new Set();
+          return {
+            storageArea: {
+              async get(defaults) {
+                return { ...defaults, ...data };
+              },
+              async set(values) {
+                const changes = {};
+                for (const [k, v] of Object.entries(values)) {
+                  changes[k] = { oldValue: data[k], newValue: v };
+                  data[k] = v;
+                }
+                for (const fn of [...listeners]) {
+                  fn(changes, "sync");
+                }
+              },
+            },
+            onChangedEvent: {
+              addListener(fn) {
+                listeners.add(fn);
+              },
+              removeListener(fn) {
+                listeners.delete(fn);
+              },
+              size() {
+                return listeners.size;
+              },
+            },
+          };
+        }
+
+        const silentLogger = new ns.StructuredLogger({
+          component: "Test",
+          level: "silent",
+        });
+
+        await test("normalizeSettings sanitizes missing and invalid fields", () => {
+          const s = ns.normalizeSettings({
+            enabled: "yes",
+            hideUi: false,
+            redirectMode: "invalid",
+          });
+          assertEqual(s.enabled, true, "enabled fallback");
+          assertEqual(s.hideUi, false, "hideUi preserved");
+          assertEqual(s.blockUrls, true, "blockUrls fallback");
+          assertEqual(s.redirectMode, "home", "redirectMode fallback");
+        });
+
+        await test("resolveShortsRedirectUrl handles home, watch, root, channel, and non-shorts URLs", () => {
+          const homeSettings = {
+            enabled: true,
+            hideUi: true,
+            blockUrls: true,
+            redirectMode: "home",
+          };
+          const watchSettings = { ...homeSettings, redirectMode: "watch" };
+
+          assertEqual(
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/shorts/abc123XYZ", homeSettings),
+            "https://www.youtube.com/",
+            "home mode redirects Short video to home"
+          );
+          assertEqual(
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/shorts/abc123XYZ?t=12s&feature=share", watchSettings),
+            "https://www.youtube.com/watch?v=abc123XYZ&t=12s",
+            "watch mode redirects Short video to watch player preserving t param"
+          );
+          assertEqual(
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/shorts/", watchSettings),
+            "https://www.youtube.com/",
+            "shorts root always redirects to home"
+          );
+          assertEqual(
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/@veritasium/shorts", homeSettings),
+            "https://www.youtube.com/@veritasium",
+            "channel handle Shorts tab redirects to channel root"
+          );
+          assertEqual(
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/channel/UC123/shorts/", watchSettings),
+            "https://www.youtube.com/channel/UC123",
+            "channel ID Shorts tab redirects to channel root"
+          );
+          assertEqual(
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ", homeSettings),
+            null,
+            "regular watch URL is never redirected"
+          );
+          assertEqual(
+            ns.resolveShortsRedirectUrl("https://example.com/shorts/abc", homeSettings),
+            null,
+            "non-YouTube host is ignored"
+          );
+          assertEqual(
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/shorts/abc", { ...homeSettings, enabled: false }),
+            null,
+            "disabled extension does not redirect"
+          );
+          assertEqual(
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/shorts/abc", { ...homeSettings, blockUrls: false }),
+            null,
+            "blockUrls=false does not redirect"
+          );
+        });
+
+        await test("SettingsStore loads, updates, notifies subscribers, and cleans up on close()", async () => {
+          const { storageArea, onChangedEvent } = createMockStorage({ redirectMode: "watch" });
+          const store = new ns.SettingsStore({
+            storageArea,
+            onChangedEvent,
+            areaName: "sync",
+            logger: silentLogger,
+          });
+
+          const loaded = await store.load();
+          assertEqual(loaded.redirectMode, "watch", "loaded initial override");
+          assertEqual(loaded.enabled, true, "loaded default enabled");
+
+          let observed = null;
+          store.subscribe((next) => {
+            observed = next;
+          });
+          assertEqual(onChangedEvent.size(), 1, "one listener attached");
+
+          await store.update({ enabled: false });
+          await new Promise((r) => setTimeout(r, 10));
+          assert(observed && observed.enabled === false, "subscriber received update");
+
+          store.close();
+          assertEqual(onChangedEvent.size(), 0, "close() detached listener");
+        });
+
+        await test("ShortsDomBlocker + CSS hide Shorts UI while leaving regular videos visible", (root) => {
+          root.innerHTML = `
+            <ytd-guide-entry-renderer id="guide-home"><a title="Home" href="/">Home</a></ytd-guide-entry-renderer>
+            <ytd-guide-entry-renderer id="guide-shorts"><a title="Shorts" href="/shorts">Shorts</a></ytd-guide-entry-renderer>
+            <ytd-mini-guide-entry-renderer id="mini-shorts"><a title="Shorts" href="/shorts">Shorts</a></ytd-mini-guide-entry-renderer>
+            <yt-tab-shape id="tab-videos" tab-title="Videos">Videos</yt-tab-shape>
+            <yt-tab-shape id="tab-shorts" tab-title="Shorts">Shorts</yt-tab-shape>
+            <yt-chip-cloud-chip-renderer id="chip-gaming">Gaming</yt-chip-cloud-chip-renderer>
+            <yt-chip-cloud-chip-renderer id="chip-shorts">Shorts</yt-chip-cloud-chip-renderer>
+            <ytd-rich-section-renderer id="shorts-section">
+              <ytd-rich-shelf-renderer is-shorts></ytd-rich-shelf-renderer>
+            </ytd-rich-section-renderer>
+            <ytd-rich-section-renderer id="grid-shorts-section">
+              <grid-shelf-view-model>
+                <a href="/shorts/short001">Short 1</a>
+              </grid-shelf-view-model>
+            </ytd-rich-section-renderer>
+            <ytd-video-renderer id="normal-video">
+              <a href="/watch?v=normal123">Regular Video</a>
+            </ytd-video-renderer>
+            <ytd-video-renderer id="short-video-card">
+              <a href="/shorts/short002">Short Video Card</a>
+            </ytd-video-renderer>
+            <ytd-rich-item-renderer id="short-badge-card">
+              <ytd-thumbnail-overlay-time-status-renderer overlay-style="SHORTS"></ytd-thumbnail-overlay-time-status-renderer>
+            </ytd-rich-item-renderer>
+          `;
+
+          const blocker = new ns.ShortsDomBlocker({
+            win: window,
+            doc: document,
+            navigate: () => {},
+            logger: silentLogger,
+          });
+          blocker.start(ns.DEFAULT_SETTINGS);
+
+          const isHidden = (id) => getComputedStyle(document.getElementById(id)).display === "none";
+
+          assertEqual(isHidden("guide-home"), false, "Home guide link remains visible");
+          assertEqual(isHidden("guide-shorts"), true, "Shorts guide link is hidden");
+          assertEqual(isHidden("mini-shorts"), true, "Mini Shorts guide link is hidden");
+          assertEqual(isHidden("tab-videos"), false, "Videos tab remains visible");
+          assertEqual(isHidden("tab-shorts"), true, "Shorts channel tab is hidden");
+          assertEqual(isHidden("chip-gaming"), false, "Gaming chip remains visible");
+          assertEqual(isHidden("chip-shorts"), true, "Shorts filter chip is hidden");
+          assertEqual(isHidden("shorts-section"), true, "is-shorts rich section is hidden");
+          assertEqual(isHidden("grid-shorts-section"), true, "grid-shelf Shorts section is hidden");
+          assertEqual(isHidden("normal-video"), false, "Regular video remains visible");
+          assertEqual(isHidden("short-video-card"), true, "Short video card is hidden");
+          assertEqual(isHidden("short-badge-card"), true, "SHORTS overlay badge card is hidden");
+
+          // Toggling off restores elements immediately without reload
+          blocker.applySettings({ ...ns.DEFAULT_SETTINGS, enabled: false });
+          assertEqual(isHidden("guide-shorts"), false, "Shorts guide link restored when disabled");
+          assertEqual(isHidden("chip-shorts"), false, "Shorts chip restored when disabled");
+          assertEqual(isHidden("short-video-card"), false, "Short card restored when disabled");
+
+          blocker.close();
+        });
+
+        await test("ShortsDomBlocker MutationObserver hides dynamically added Short cards", async (root) => {
+          const blocker = new ns.ShortsDomBlocker({
+            win: window,
+            doc: document,
+            navigate: () => {},
+            logger: silentLogger,
+          });
+          blocker.start(ns.DEFAULT_SETTINGS);
+
+          const dynamicCard = document.createElement("ytd-video-renderer");
+          dynamicCard.id = "dynamic-short";
+          dynamicCard.innerHTML = '<a href="/shorts/dyn999">Dynamic Short</a>';
+          root.appendChild(dynamicCard);
+
+          await new Promise((r) => setTimeout(r, 40));
+          assertEqual(
+            dynamicCard.getAttribute(ns.HIDDEN_ATTR),
+            "true",
+            "Dynamic Short card gets hidden marker"
+          );
+          assertEqual(
+            getComputedStyle(dynamicCard).display,
+            "none",
+            "Dynamic Short card is visually hidden"
+          );
+
+          blocker.close();
+        });
+
+        await test("ShortsDomBlocker defers redirect until hydrated and intercepts Short clicks", (root) => {
+          const navigations = [];
+          const fakeWin = {
+            location: { href: "https://www.youtube.com/shorts/xyz987", origin: "https://www.youtube.com" },
+            addEventListener: window.addEventListener.bind(window),
+            removeEventListener: window.removeEventListener.bind(window),
+            MutationObserver: window.MutationObserver,
+            setTimeout: window.setTimeout.bind(window),
+            clearTimeout: window.clearTimeout.bind(window),
+          };
+
+          const blocker = new ns.ShortsDomBlocker({
+            win: fakeWin,
+            doc: document,
+            navigate: (url) => navigations.push(url),
+            logger: silentLogger,
+          });
+
+          blocker.start(ns.DEFAULT_SETTINGS, { deferRedirect: true });
+          assertEqual(navigations.length, 0, "deferRedirect prevents redirect before storage resolves");
+
+          blocker.applySettings({ ...ns.DEFAULT_SETTINGS, redirectMode: "watch" });
+          assertEqual(navigations.length, 1, "applySettings triggers redirect once resolved");
+          assertEqual(navigations[0], "https://www.youtube.com/watch?v=xyz987", "redirected to watch player");
+
+          // Test click interception
+          fakeWin.location.href = "https://www.youtube.com/";
+          root.innerHTML = `
+            <a id="short-link" href="/shorts/click123">Click Short</a>
+            <a id="normal-link" href="/watch?v=ok456">Click Normal</a>
+          `;
+
+          const shortEvent = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+          document.getElementById("short-link").dispatchEvent(shortEvent);
+          assertEqual(shortEvent.defaultPrevented, true, "Short click default action prevented");
+          assertEqual(navigations[1], "https://www.youtube.com/watch?v=click123", "Short click redirected to watch");
+
+          const normalLink = document.getElementById("normal-link");
+          normalLink.addEventListener("click", (e) => e.preventDefault(), { once: true });
+          const prevLen = navigations.length;
+          normalLink.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+          assertEqual(navigations.length, prevLen, "Normal video link is not intercepted");
+
+          blocker.close();
+        });
+
+        await test("PopupController renders, updates settings, and disables dependent controls", async (root) => {
+          root.innerHTML = `
+            <span id="status-badge" class="status-badge"></span>
+            <input id="toggle-enabled" type="checkbox" />
+            <section id="options-section">
+              <input id="toggle-hide-ui" type="checkbox" />
+              <input id="toggle-block-urls" type="checkbox" />
+              <fieldset id="redirect-mode-group">
+                <input id="mode-home" type="radio" name="redirectMode" value="home" />
+                <input id="mode-watch" type="radio" name="redirectMode" value="watch" />
+              </fieldset>
+            </section>
+            <span id="feedback-text"></span>
+          `;
+
+          const { storageArea, onChangedEvent } = createMockStorage();
+          const store = new ns.SettingsStore({
+            storageArea,
+            onChangedEvent,
+            areaName: "sync",
+            logger: silentLogger,
+          });
+          const controller = new ns.PopupController({
+            doc: document,
+            settingsStore: store,
+            logger: silentLogger,
+          });
+          await controller.init();
+
+          assertEqual(document.getElementById("status-badge").textContent, "Active", "initial badge Active");
+          assertEqual(document.getElementById("mode-home").checked, true, "home mode selected by default");
+
+          const modeWatch = document.getElementById("mode-watch");
+          modeWatch.checked = true;
+          modeWatch.dispatchEvent(new Event("change"));
+          await new Promise((r) => setTimeout(r, 15));
+          assertEqual((await store.load()).redirectMode, "watch", "persisted watch mode");
+
+          const toggleEnabled = document.getElementById("toggle-enabled");
+          toggleEnabled.checked = false;
+          toggleEnabled.dispatchEvent(new Event("change"));
+          await new Promise((r) => setTimeout(r, 15));
+          assertEqual(document.getElementById("status-badge").textContent, "Paused", "badge updates to Paused");
+          assert(
+            document.getElementById("options-section").classList.contains("is-disabled"),
+            "options dimmed when paused"
+          );
+
+          controller.close();
+          assertEqual(onChangedEvent.size(), 0, "PopupController.close() detaches storage listener");
+        });
+
+        const summary = {
+          total: results.length,
+          passed: results.filter((r) => r.status === "PASS").length,
+          failed: results.filter((r) => r.status === "FAIL").length,
+          results,
+        };
+        document.getElementById("test-results").textContent = JSON.stringify(summary, null, 2);
+      })();
+    </script>
+  </body>
+</html>
