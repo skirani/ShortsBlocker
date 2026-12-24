@@ -96,10 +96,12 @@
       this.els.statusBadge.classList.toggle("status-paused", !s.enabled);
 
       this.els.optionsSection.classList.toggle("is-disabled", !s.enabled);
-      this.els.redirectModeGroup.classList.toggle(
-        "is-disabled",
-        !s.enabled || !s.blockUrls
-      );
+      this.els.toggleHideUi.disabled = !s.enabled;
+      this.els.toggleBlockUrls.disabled = !s.enabled;
+
+      const disableModeGroup = !s.enabled || !s.blockUrls;
+      this.els.redirectModeGroup.classList.toggle("is-disabled", disableModeGroup);
+      this.els.redirectModeGroup.disabled = disableModeGroup;
     }
 
     /**

@@ -119,6 +119,11 @@
 
     const channelMatch = CHANNEL_SHORTS_PATH_RE.exec(pathname);
     if (channelMatch) {
+      // Allow browsing a channel's Shorts tab when UI hiding is off and watch-mode is active,
+      // so users can still pick Shorts from a channel and open them in the normal player.
+      if (!normalized.hideUi && normalized.redirectMode === "watch") {
+        return null;
+      }
       return `${parsed.origin}/${channelMatch[1]}`;
     }
 

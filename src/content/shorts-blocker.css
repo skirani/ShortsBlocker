@@ -46,7 +46,7 @@ html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   grid-shelf-view-model:has(ytm-shorts-lockup-view-model-v2),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-rich-section-renderer:has(grid-shelf-view-model:has(a[href^="/shorts/"])),
+  ytd-rich-section-renderer:has(grid-shelf-view-model a[href^="/shorts/"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-rich-section-renderer:has(ytm-shorts-lockup-view-model),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
@@ -54,7 +54,7 @@ html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-item-section-renderer:has(ytd-reel-shelf-renderer),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-item-section-renderer:has(grid-shelf-view-model:has(a[href^="/shorts/"])),
+  ytd-item-section-renderer:has(grid-shelf-view-model a[href^="/shorts/"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-reel-item-renderer,
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]

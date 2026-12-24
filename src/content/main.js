@@ -36,6 +36,7 @@
       logger.warn("Failed to hydrate persisted settings", {
         error: String(err),
       });
+      blocker.applySettings(ns.DEFAULT_SETTINGS);
     });
 
   // Keep open YouTube tabs synchronized in real time when toggled from the popup.

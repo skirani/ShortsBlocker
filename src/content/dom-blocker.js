@@ -69,14 +69,19 @@
       this.resolveRedirect = resolveRedirect;
       this.navigate =
         navigate ||
-        ((targetUrl) => {
-          this.win.location.replace(targetUrl);
+        ((targetUrl, { replace = true } = {}) => {
+          if (replace) {
+            this.win.location.replace(targetUrl);
+          } else {
+            this.win.location.assign(targetUrl);
+          }
         });
       this.logger =
         logger || new ns.StructuredLogger({ component: "ShortsDomBlocker" });
 
       this.settings = ns.normalizeSettings(ns.DEFAULT_SETTINGS);
       this._started = false;
+      this._redirectsEnabled = false;
       this._observer = null;
       this._pendingTimeout = null;
       this._lastUrl = "";
@@ -127,9 +132,10 @@
      */
     applySettings(nextSettings, { deferRedirect = false } = {}) {
       this.settings = ns.normalizeSettings(nextSettings);
+      this._redirectsEnabled = !deferRedirect;
       this._syncRootAttributes();
 
-      if (!deferRedirect && this.settings.enabled && this.settings.blockUrls) {
+      if (this._redirectsEnabled && this.settings.enabled && this.settings.blockUrls) {
         this.checkAndRedirect();
       }
 
@@ -177,7 +183,7 @@
         to: targetUrl,
         redirectMode: this.settings.redirectMode,
       });
-      this.navigate(targetUrl);
+      this.navigate(targetUrl, { replace: true });
       return true;
     }
 
@@ -295,7 +301,7 @@
      * Handles YouTube SPA navigation and browser history events.
      */
     _handleNavigationEvent() {
-      if (this.settings.enabled && this.settings.blockUrls) {
+      if (this._redirectsEnabled && this.settings.enabled && this.settings.blockUrls) {
         if (this.checkAndRedirect()) {
           return;
         }
@@ -306,6 +312,50 @@
     }
 
     /**
+     * Resolves the clicked anchor element from a MouseEvent, supporting both
+     * Shadow DOM composed paths and Shorts lockup card wrappers.
+     *
+     * @param {MouseEvent} event Click event.
+     * @returns {HTMLAnchorElement|null} Matching anchor element, if any.
+     */
+    _findClickedAnchor(event) {
+      const path =
+        typeof event.composedPath === "function" ? event.composedPath() : [];
+
+      for (const node of path) {
+        if (!node || typeof node !== "object") {
+          continue;
+        }
+        const tag = typeof node.tagName === "string" ? node.tagName.toUpperCase() : "";
+        if (tag === "BUTTON" || tag === "YT-ICON-BUTTON") {
+          return null;
+        }
+        if (tag === "A" && typeof node.getAttribute === "function" && node.getAttribute("href")) {
+          return node;
+        }
+      }
+
+      const target = event.target;
+      if (target && typeof target.closest === "function") {
+        if (target.closest("button, yt-icon-button")) {
+          return null;
+        }
+        const directAnchor = target.closest("a[href]");
+        if (directAnchor) {
+          return directAnchor;
+        }
+        const lockup = target.closest(
+          "ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytd-reel-item-renderer"
+        );
+        if (lockup) {
+          return lockup.querySelector('a[href^="/shorts/"]');
+        }
+      }
+
+      return null;
+    }
+
+    /**
      * Intercepts unmodified primary clicks on Shorts links before YouTube's
      * SPA router navigates into the Shorts player.
      *
@@ -313,6 +363,7 @@
      */
     _handleClick(event) {
       if (
+        !this._redirectsEnabled ||
         !this.settings.enabled ||
         !this.settings.blockUrls ||
         event.defaultPrevented ||
@@ -325,11 +376,7 @@
         return;
       }
 
-      const target = event.target;
-      const anchor =
-        target && typeof target.closest === "function"
-          ? target.closest("a[href]")
-          : null;
+      const anchor = this._findClickedAnchor(event);
       if (!anchor) {
         return;
       }
@@ -353,11 +400,13 @@
 
       const currentHref = this.win.location ? this.win.location.href : "";
       if (redirectUrl !== currentHref) {
+        const shouldReplace = this.settings.redirectMode !== "watch";
         this.logger.info("Intercepted click on YouTube Shorts link", {
           href: rawHref,
           to: redirectUrl,
+          replace: shouldReplace,
         });
-        this.navigate(redirectUrl);
+        this.navigate(redirectUrl, { replace: shouldReplace });
       }
     }
 
@@ -371,7 +420,12 @@
       }
 
       const currentUrl = this.win.location ? this.win.location.href : "";
-      if (this.settings.blockUrls && currentUrl && currentUrl !== this._lastUrl) {
+      if (
+        this._redirectsEnabled &&
+        this.settings.blockUrls &&
+        currentUrl &&
+        currentUrl !== this._lastUrl
+      ) {
         if (this.checkAndRedirect(currentUrl)) {
           return;
         }

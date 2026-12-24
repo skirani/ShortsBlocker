@@ -90,14 +90,20 @@ def run_chrome_dom_tests() -> dict:
 
 
 def validate_all_js_syntax() -> list[str]:
-    """Parses every JS file under src/ in isolated headless Chrome to catch syntax errors."""
+    """Parses every JS file and CSS rule block under src/ in isolated headless Chrome."""
     js_files = sorted((ROOT / "src").rglob("*.js"))
     payload = [
         {"path": str(p.relative_to(ROOT)), "code": p.read_text(encoding="utf-8")}
         for p in js_files
     ]
+    css_text = (ROOT / "src" / "content" / "shorts-blocker.css").read_text(
+        encoding="utf-8"
+    )
+    expected_css_blocks = len(re.findall(r"\{[^}]*\}", css_text))
     html = f"""<!DOCTYPE html>
-<html><body><pre id="syntax-out"></pre>
+<html>
+<head><style id="blocker-css">{css_text}</style></head>
+<body><pre id="syntax-out"></pre>
 <script>
 const files = {json.dumps(payload)};
 const errors = [];
@@ -107,6 +113,13 @@ for (const f of files) {{
   }} catch (err) {{
     errors.push(`${{f.path}}: ${{err.message}}`);
   }}
+}}
+const cssSheet = document.getElementById("blocker-css").sheet;
+const parsedRules = cssSheet ? cssSheet.cssRules.length : 0;
+if (parsedRules !== {expected_css_blocks}) {{
+  errors.push(
+    `shorts-blocker.css: expected {expected_css_blocks} parsed CSS rules, got ${{parsedRules}} (invalid selector dropped a rule block)`
+  );
 }}
 document.getElementById("syntax-out").textContent = JSON.stringify(errors);
 </script></body></html>"""

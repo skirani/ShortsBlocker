@@ -315,7 +315,7 @@
           blocker.close();
         });
 
-        await test("ShortsDomBlocker defers redirect until hydrated and intercepts Short clicks", (root) => {
+        await test("ShortsDomBlocker defers redirect until hydrated even when DOM mutations occur early", async (root) => {
           const navigations = [];
           const fakeWin = {
             location: { href: "https://www.youtube.com/shorts/xyz987", origin: "https://www.youtube.com" },
@@ -329,28 +329,112 @@
           const blocker = new ns.ShortsDomBlocker({
             win: fakeWin,
             doc: document,
-            navigate: (url) => navigations.push(url),
+            navigate: (url, opts) => navigations.push({ url, opts }),
             logger: silentLogger,
           });
 
           blocker.start(ns.DEFAULT_SETTINGS, { deferRedirect: true });
-          assertEqual(navigations.length, 0, "deferRedirect prevents redirect before storage resolves");
 
-          blocker.applySettings({ ...ns.DEFAULT_SETTINGS, redirectMode: "watch" });
-          assertEqual(navigations.length, 1, "applySettings triggers redirect once resolved");
-          assertEqual(navigations[0], "https://www.youtube.com/watch?v=xyz987", "redirected to watch player");
+          // Trigger DOM mutations before persisted settings resolve (reproduces document_start race)
+          const earlyNode = document.createElement("div");
+          earlyNode.textContent = "early parse";
+          root.appendChild(earlyNode);
+          await new Promise((r) => setTimeout(r, 25));
+          assertEqual(navigations.length, 0, "mutations before hydration must NOT trigger premature redirect");
 
-          // Test click interception
-          fakeWin.location.href = "https://www.youtube.com/";
+          // Scenario 1: Hydrate with hideUi=true, blockUrls=false -> direct Short link stays open
           root.innerHTML = `
-            <a id="short-link" href="/shorts/click123">Click Short</a>
+            <ytd-shorts id="shorts-player">Player</ytd-shorts>
+            <ytd-reel-shelf-renderer id="shorts-shelf">Shelf</ytd-reel-shelf-renderer>
+          `;
+          blocker.applySettings({ enabled: true, hideUi: true, blockUrls: false, redirectMode: "home" });
+          assertEqual(navigations.length, 0, "blockUrls=false must NOT redirect direct /shorts/ URL");
+          assertEqual(
+            getComputedStyle(document.getElementById("shorts-player")).display,
+            "block",
+            "ytd-shorts player stays visible when blockUrls=false"
+          );
+          assertEqual(
+            getComputedStyle(document.getElementById("shorts-shelf")).display,
+            "none",
+            "Shorts shelf remains hidden when hideUi=true"
+          );
+
+          // Scenario 2: Switch to hideUi=false, blockUrls=true, redirectMode=watch
+          blocker.applySettings({ enabled: true, hideUi: false, blockUrls: true, redirectMode: "watch" });
+          assertEqual(navigations.length, 1, "enabling blockUrls redirects open Short to normal player");
+          assertEqual(navigations[0].url, "https://www.youtube.com/watch?v=xyz987", "redirected to watch player");
+          assertEqual(navigations[0].opts.replace, true, "direct URL redirect uses location.replace");
+          assertEqual(
+            getComputedStyle(document.getElementById("shorts-shelf")).display,
+            "block",
+            "Shorts shelf is visible when hideUi=false"
+          );
+
+          // In hideUi=false + watch mode, channel /shorts tab stays browsable
+          assertEqual(
+            ns.resolveShortsRedirectUrl("https://www.youtube.com/@veritasium/shorts", {
+              enabled: true,
+              hideUi: false,
+              blockUrls: true,
+              redirectMode: "watch",
+            }),
+            null,
+            "channel /shorts tab stays open when hideUi=false and redirectMode=watch"
+          );
+
+          // Test click interception (normal link, lockup card, menu button, and shadow DOM link)
+          fakeWin.location.href = "https://www.youtube.com/@veritasium/shorts";
+          root.innerHTML = `
+            <ytm-shorts-lockup-view-model id="lockup">
+              <div id="lockup-overlay">Overlay</div>
+              <a id="short-link" href="/shorts/click123">Click Short</a>
+              <button id="menu-btn" type="button">Menu</button>
+            </ytm-shorts-lockup-view-model>
+            <div id="shadow-host"></div>
             <a id="normal-link" href="/watch?v=ok456">Click Normal</a>
           `;
 
+          // Direct anchor click -> assign (replace: false) so Back works
           const shortEvent = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
           document.getElementById("short-link").dispatchEvent(shortEvent);
           assertEqual(shortEvent.defaultPrevented, true, "Short click default action prevented");
-          assertEqual(navigations[1], "https://www.youtube.com/watch?v=click123", "Short click redirected to watch");
+          assertEqual(navigations[1].url, "https://www.youtube.com/watch?v=click123", "Short click redirected to watch");
+          assertEqual(navigations[1].opts.replace, false, "watch-mode click uses assign to preserve Back history");
+
+          // Click on lockup overlay sibling -> still intercepts via lockup fallback
+          const overlayEvent = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+          document.getElementById("lockup-overlay").dispatchEvent(overlayEvent);
+          assertEqual(overlayEvent.defaultPrevented, true, "Lockup overlay click intercepted");
+          assertEqual(navigations[2].url, "https://www.youtube.com/watch?v=click123", "Lockup click redirected to watch");
+
+          // Click on 3-dot menu button inside lockup -> NOT intercepted
+          const prevBeforeBtn = navigations.length;
+          document.getElementById("menu-btn").dispatchEvent(
+            new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })
+          );
+          assertEqual(navigations.length, prevBeforeBtn, "Menu button inside Short lockup is not intercepted");
+
+          // Click on anchor inside open Shadow DOM -> intercepted via composedPath()
+          const shadowHost = document.getElementById("shadow-host");
+          const shadowRoot = shadowHost.attachShadow({ mode: "open" });
+          const shadowAnchor = document.createElement("a");
+          shadowAnchor.setAttribute("href", "/shorts/shadow777");
+          shadowAnchor.textContent = "Shadow Short";
+          shadowRoot.appendChild(shadowAnchor);
+          const shadowEvent = new MouseEvent("click", {
+            bubbles: true,
+            composed: true,
+            cancelable: true,
+            button: 0,
+          });
+          shadowAnchor.dispatchEvent(shadowEvent);
+          assertEqual(shadowEvent.defaultPrevented, true, "Shadow DOM Short click intercepted");
+          assertEqual(
+            navigations[navigations.length - 1].url,
+            "https://www.youtube.com/watch?v=shadow777",
+            "Shadow DOM Short redirected to watch"
+          );
 
           const normalLink = document.getElementById("normal-link");
           normalLink.addEventListener("click", (e) => e.preventDefault(), { once: true });
