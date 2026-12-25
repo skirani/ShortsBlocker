@@ -8,6 +8,7 @@ profile (never touching the user's live browser profile).
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -164,8 +165,150 @@ def validate_no_unload_listeners() -> list[str]:
     return errors
 
 
+def run_live_youtube_checks() -> list[str]:
+    """Captures live YouTube desktop DOM snapshots and verifies our CSS/JS hide Shorts
+    without hiding regular videos (requires network access)."""
+    css = (ROOT / "src" / "content" / "shorts-blocker.css").read_text(encoding="utf-8")
+    js_bundle = "\n".join(
+        (ROOT / p).read_text(encoding="utf-8")
+        for p in (
+            "src/shared/logger.js",
+            "src/shared/settings.js",
+            "src/content/dom-blocker.js",
+        )
+    )
+    cases = [
+        (
+            "Home 1000px (collapsed mini-guide)",
+            "https://www.youtube.com/",
+            1000,
+            0,
+        ),
+        (
+            "Search 1440px (guide + mixed search results)",
+            "https://www.youtube.com/results?search_query=funny",
+            1440,
+            5,
+        ),
+    ]
+    errors: list[str] = []
+
+    for label, url, width, min_regular_videos in cases:
+        with tempfile.TemporaryDirectory(prefix="shortsblocker-live-") as tmp_dir:
+            profile1 = Path(tmp_dir) / "fetch_profile"
+            fetch = subprocess.run(
+                [
+                    "google-chrome",
+                    "--headless=new",
+                    "--no-sandbox",
+                    "--disable-gpu",
+                    f"--user-data-dir={profile1}",
+                    f"--window-size={width},900",
+                    "--virtual-time-budget=12000",
+                    "--dump-dom",
+                    url,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=45,
+                check=False,
+            )
+            if fetch.returncode != 0 or not fetch.stdout:
+                errors.append(f"{label}: failed to fetch {url} (rc={fetch.returncode})")
+                continue
+
+            dom = re.sub(
+                r"<script\b[^>]*>.*?</script>", "", fetch.stdout, flags=re.DOTALL | re.I
+            )
+            probe = f"""
+            <style>{css}</style>
+            <script>{js_bundle}
+            const blocker = new ShortsBlocker.ShortsDomBlocker({{
+              win: window,
+              doc: document,
+              navigate: () => {{}},
+            }});
+            blocker.start(ShortsBlocker.DEFAULT_SETTINGS);
+            const isVisible = (el) => {{
+              for (let cur = el; cur && cur !== document.documentElement; cur = cur.parentElement) {{
+                if (getComputedStyle(cur).display === "none") return false;
+              }}
+              return true;
+            }};
+            const report = {{
+              miniGuideShortsVisible: [...document.querySelectorAll("ytd-mini-guide-entry-renderer")]
+                .filter((el) => el.innerHTML.toLowerCase().includes("shorts") && isVisible(el)).length,
+              guideShortsVisible: [...document.querySelectorAll("ytd-guide-entry-renderer")]
+                .filter((el) => el.innerHTML.toLowerCase().includes("shorts") && isVisible(el)).length,
+              shortLinksVisible: [...document.querySelectorAll('a[href*="/shorts/"]')]
+                .filter(isVisible).length,
+              regularVideosVisible: [...document.querySelectorAll("ytd-video-renderer")]
+                .filter((el) => !el.querySelector('a[href*="/shorts/"]') && isVisible(el)).length,
+            }};
+            const out = document.createElement("pre");
+            out.id = "live-probe-out";
+            out.textContent = JSON.stringify(report);
+            document.body.appendChild(out);
+            </script>
+            """
+            snap_html = Path(tmp_dir) / "snap.html"
+            snap_html.write_text(
+                dom.replace("</body>", probe + "</body>"), encoding="utf-8"
+            )
+            profile2 = Path(tmp_dir) / "eval_profile"
+            verify = subprocess.run(
+                [
+                    "google-chrome",
+                    "--headless=new",
+                    "--no-sandbox",
+                    "--disable-gpu",
+                    f"--user-data-dir={profile2}",
+                    "--dump-dom",
+                    snap_html.as_uri(),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            match = re.search(
+                r'<pre id="live-probe-out">(.*?)</pre>',
+                verify.stdout,
+                flags=re.DOTALL,
+            )
+            if not match:
+                errors.append(f"{label}: failed to evaluate probe")
+                continue
+
+            report = json.loads(match.group(1))
+            if report["miniGuideShortsVisible"] > 0:
+                errors.append(f"{label}: mini-guide Shorts button remained visible")
+            if report["guideShortsVisible"] > 0:
+                errors.append(f"{label}: sidebar Shorts button remained visible")
+            if report["shortLinksVisible"] > 0:
+                errors.append(
+                    f"{label}: {report['shortLinksVisible']} /shorts/ link(s) remained visible"
+                )
+            if report["regularVideosVisible"] < min_regular_videos:
+                errors.append(
+                    f"{label}: expected >= {min_regular_videos} regular videos visible, got {report['regularVideosVisible']}"
+                )
+            if not any(e.startswith(label) for e in errors):
+                print(f"[PASS] Live check: {label} ({report})")
+
+    return errors
+
+
 def main() -> int:
     """Executes all verification checks and prints a structured summary."""
+    parser = argparse.ArgumentParser(description="Run ShortsBlocker verification suite.")
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Also run live YouTube desktop DOM smoke checks (requires internet access).",
+    )
+    args = parser.parse_args()
+
     manifest_errors = validate_manifest()
     if manifest_errors:
         print("Manifest validation FAILED:")
@@ -201,7 +344,18 @@ def main() -> int:
         f"\nSummary: {summary['passed']}/{summary['total']} passed, "
         f"{summary['failed']} failed"
     )
-    return 0 if summary["failed"] == 0 else 1
+    if summary["failed"] != 0:
+        return 1
+
+    if args.live:
+        live_errors = run_live_youtube_checks()
+        if live_errors:
+            print("\nLive YouTube checks FAILED:")
+            for err in live_errors:
+                print(f"  - {err}")
+            return 1
+
+    return 0
 
 
 if __name__ == "__main__":

@@ -30,6 +30,8 @@
     <script src="../src/shared/settings.js"></script>
     <script src="../src/content/dom-blocker.js"></script>
     <script src="../src/content/lifecycle.js"></script>
+    <script src="../src/content/main.js"></script>
+    <script src="../src/background/service-worker.js"></script>
     <script src="../src/popup/popup.js"></script>
     <script>
       (async function runSuite() {
@@ -866,6 +868,340 @@
 
           controller.close();
           assertEqual(onChangedEvent.size(), 0, "PopupController.close() detaches storage listener");
+        });
+
+        await test("False-positive guard keeps subscribed channels named 'Shorts' visible in the sidebar", (root) => {
+          root.innerHTML = `
+            <ytd-guide-entry-renderer id="real-shorts-nav">
+              <a id="endpoint" title="Shorts"><yt-formatted-string class="title">Shorts</yt-formatted-string></a>
+            </ytd-guide-entry-renderer>
+            <ytd-guide-entry-renderer id="sub-channel-handle">
+              <a id="endpoint" title="Shorts" href="/@Shorts"><yt-formatted-string class="title">Shorts</yt-formatted-string></a>
+            </ytd-guide-entry-renderer>
+            <ytd-guide-entry-renderer id="sub-channel-id">
+              <a id="endpoint" aria-label="Shorts" href="/channel/UC12345"><yt-formatted-string class="title">Shorts</yt-formatted-string></a>
+            </ytd-guide-entry-renderer>
+            <ytd-mini-guide-entry-renderer id="real-mini-shorts">
+              <a id="endpoint" aria-label="Shorts" href="/shorts/"></a>
+            </ytd-mini-guide-entry-renderer>
+          `;
+
+          const blocker = new ns.ShortsDomBlocker({
+            win: window,
+            doc: document,
+            navigate: () => {},
+            logger: silentLogger,
+          });
+          blocker.start(ns.DEFAULT_SETTINGS);
+
+          const isHidden = (id) => getComputedStyle(document.getElementById(id)).display === "none";
+          assertEqual(isHidden("real-shorts-nav"), true, "Real Shorts guide nav entry is hidden");
+          assertEqual(isHidden("real-mini-shorts"), true, "Real Shorts mini-guide entry is hidden");
+          assertEqual(isHidden("sub-channel-handle"), false, "Subscribed /@Shorts channel stays visible");
+          assertEqual(
+            document.getElementById("sub-channel-handle").getAttribute(ns.HIDDEN_ATTR),
+            null,
+            "Subscribed /@Shorts channel is not marked hidden"
+          );
+          assertEqual(isHidden("sub-channel-id"), false, "Subscribed /channel/UC12345 named 'Shorts' stays visible");
+
+          blocker.close();
+        });
+
+        await test("Home mode click while already on Home stays put without navigating", (root) => {
+          const navigations = [];
+          const fakeWin = {
+            location: { href: "https://www.youtube.com/", origin: "https://www.youtube.com" },
+            addEventListener: window.addEventListener.bind(window),
+            removeEventListener: window.removeEventListener.bind(window),
+            MutationObserver: window.MutationObserver,
+            setTimeout: window.setTimeout.bind(window),
+            clearTimeout: window.clearTimeout.bind(window),
+          };
+          const blocker = new ns.ShortsDomBlocker({
+            win: fakeWin,
+            doc: document,
+            navigate: (url, opts) => navigations.push({ url, opts }),
+            logger: silentLogger,
+          });
+          blocker.start({ enabled: true, redirectMode: "home" });
+
+          root.innerHTML = `<a id="home-short" href="/shorts/onHome1">Short</a>`;
+          const clickEvent = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+          document.getElementById("home-short").dispatchEvent(clickEvent);
+
+          assertEqual(clickEvent.defaultPrevented, true, "Click on Short link is blocked");
+          assertEqual(navigations.length, 0, "Already on Home: no navigation triggered");
+
+          blocker.close();
+        });
+
+        await test("Ctrl/Cmd/Shift/Alt-click and middle-click are not intercepted", (root) => {
+          const navigations = [];
+          const fakeWin = {
+            location: { href: "https://www.youtube.com/", origin: "https://www.youtube.com" },
+            addEventListener: window.addEventListener.bind(window),
+            removeEventListener: window.removeEventListener.bind(window),
+            MutationObserver: window.MutationObserver,
+            setTimeout: window.setTimeout.bind(window),
+            clearTimeout: window.clearTimeout.bind(window),
+          };
+          const blocker = new ns.ShortsDomBlocker({
+            win: fakeWin,
+            doc: document,
+            navigate: (url, opts) => navigations.push({ url, opts }),
+            logger: silentLogger,
+          });
+
+          root.innerHTML = `<a id="mod-short" href="/shorts/mod123">Short</a>`;
+          const link = document.getElementById("mod-short");
+
+          const modifierVariants = [
+            { label: "Ctrl-click", init: { button: 0, ctrlKey: true } },
+            { label: "Cmd/Meta-click", init: { button: 0, metaKey: true } },
+            { label: "Shift-click", init: { button: 0, shiftKey: true } },
+            { label: "Alt-click", init: { button: 0, altKey: true } },
+            { label: "Middle-click", init: { button: 1 } },
+          ];
+
+          for (const mode of ["home", "watch"]) {
+            blocker.start({ enabled: true, redirectMode: mode });
+            for (const variant of modifierVariants) {
+              let reachedTarget = false;
+              link.addEventListener(
+                "click",
+                (e) => {
+                  reachedTarget = true;
+                  e.preventDefault();
+                },
+                { once: true }
+              );
+              const ev = new MouseEvent("click", {
+                bubbles: true,
+                cancelable: true,
+                ...variant.init,
+              });
+              link.dispatchEvent(ev);
+              assertEqual(
+                reachedTarget,
+                true,
+                `${variant.label} in ${mode} mode must reach the link without being stopped`
+              );
+            }
+          }
+          assertEqual(navigations.length, 0, "No programmatic navigations for modifier or middle clicks");
+
+          blocker.close();
+        });
+
+        await test("In-page SPA navigation (yt-navigate-finish and popstate) redirects Shorts URLs", () => {
+          const navigations = [];
+          const fakeWin = new EventTarget();
+          fakeWin.location = { href: "https://www.youtube.com/", origin: "https://www.youtube.com" };
+          fakeWin.MutationObserver = window.MutationObserver;
+          fakeWin.setTimeout = window.setTimeout.bind(window);
+          fakeWin.clearTimeout = window.clearTimeout.bind(window);
+
+          const blocker = new ns.ShortsDomBlocker({
+            win: fakeWin,
+            doc: document,
+            navigate: (url, opts) => navigations.push({ url, opts }),
+            logger: silentLogger,
+          });
+          blocker.start({ enabled: true, redirectMode: "home" });
+          assertEqual(navigations.length, 0, "Starting on Home does not redirect");
+
+          // YouTube SPA navigation lands on a Short in home mode
+          fakeWin.location.href = "https://www.youtube.com/shorts/spaHome1";
+          fakeWin.dispatchEvent(new CustomEvent("yt-navigate-finish"));
+          assertEqual(navigations.length, 1, "yt-navigate-finish triggers redirect");
+          assertEqual(navigations[0].url, "https://www.youtube.com/", "home mode redirects to Home");
+          assertEqual(navigations[0].opts.replace, true, "SPA redirect uses replace");
+
+          // Switch to watch mode and navigate via Back/Forward (popstate)
+          fakeWin.location.href = "https://www.youtube.com/";
+          blocker.applySettings({ enabled: true, redirectMode: "watch" });
+          fakeWin.location.href = "https://www.youtube.com/shorts/popBack2?t=9s";
+          fakeWin.dispatchEvent(new PopStateEvent("popstate"));
+          assertEqual(navigations.length, 2, "popstate triggers redirect");
+          assertEqual(
+            navigations[1].url,
+            "https://www.youtube.com/watch?v=popBack2&t=9s",
+            "watch mode redirects to standard player preserving t"
+          );
+          assertEqual(navigations[1].opts.replace, true, "popstate redirect uses replace");
+
+          blocker.close();
+        });
+
+        await test("main.js bootstrapContentScript starts with defaults, hydrates saved settings, and falls back on load error", async () => {
+          // 1. Normal hydration path: starts deferred with defaults, then applies saved settings
+          let resolveLoad;
+          const loadPromise = new Promise((res) => {
+            resolveLoad = res;
+          });
+          let subscriber = null;
+          const calls = { start: [], apply: [], lifecycleAttached: 0 };
+
+          const fakeStore = {
+            load: () => loadPromise,
+            subscribe: (cb) => {
+              subscriber = cb;
+              return () => {
+                subscriber = null;
+              };
+            },
+            close() {},
+          };
+          const fakeBlocker = {
+            start(settings, opts) {
+              calls.start.push({ settings, opts });
+            },
+            applySettings(settings) {
+              calls.apply.push(settings);
+            },
+            close() {},
+          };
+
+          const handle = ns.bootstrapContentScript({
+            win: new EventTarget(),
+            doc: document,
+            settingsStore: fakeStore,
+            blocker: fakeBlocker,
+            attachLifecycle: () => {
+              calls.lifecycleAttached += 1;
+              return () => {};
+            },
+            logger: silentLogger,
+          });
+
+          assertEqual(calls.start.length, 1, "blocker.start called synchronously at startup");
+          assertEqual(calls.start[0].opts.deferRedirect, true, "initial start defers redirects until hydration");
+          assertEqual(calls.apply.length, 0, "applySettings waits for storage.load()");
+          assertEqual(calls.lifecycleAttached, 1, "lifecycle handler attached");
+
+          resolveLoad({ enabled: true, redirectMode: "watch" });
+          await handle.ready;
+          assertEqual(calls.apply.length, 1, "applySettings called once storage resolves");
+          assertEqual(calls.apply[0].redirectMode, "watch", "persisted redirectMode applied");
+
+          // Live settings update propagates via subscription
+          subscriber({ enabled: false, redirectMode: "watch" });
+          assertEqual(calls.apply.length, 2, "live subscription update forwarded to blocker");
+          assertEqual(calls.apply[1].enabled, false, "updated enabled state forwarded");
+          handle.close();
+
+          // 2. Load failure path: falls back to DEFAULT_SETTINGS so redirects are not stuck deferred
+          const fallbackApplied = [];
+          const failingHandle = ns.bootstrapContentScript({
+            win: new EventTarget(),
+            doc: document,
+            settingsStore: {
+              load: () => Promise.reject(new Error("storage unavailable")),
+              subscribe: () => () => {},
+              close() {},
+            },
+            blocker: {
+              start() {},
+              applySettings(s) {
+                fallbackApplied.push(s);
+              },
+              close() {},
+            },
+            attachLifecycle: () => () => {},
+            logger: silentLogger,
+          });
+          await failingHandle.ready;
+          assertEqual(fallbackApplied.length, 1, "fallback applySettings called when load rejects");
+          assertEqual(fallbackApplied[0].enabled, true, "fallback uses DEFAULT_SETTINGS.enabled");
+          assertEqual(fallbackApplied[0].redirectMode, "home", "fallback uses DEFAULT_SETTINGS.redirectMode");
+          failingHandle.close();
+        });
+
+        await test("service-worker.js syncs toolbar OFF badge on init, install, startup, and live toggles", async () => {
+          const badgeState = { text: null, color: null, title: null };
+          const installedListeners = new Set();
+          const startupListeners = new Set();
+          const mockChrome = {
+            action: {
+              async setBadgeText({ text }) {
+                badgeState.text = text;
+              },
+              async setBadgeBackgroundColor({ color }) {
+                badgeState.color = color;
+              },
+              async setTitle({ title }) {
+                badgeState.title = title;
+              },
+            },
+            runtime: {
+              onInstalled: {
+                addListener(fn) {
+                  installedListeners.add(fn);
+                },
+                removeListener(fn) {
+                  installedListeners.delete(fn);
+                },
+              },
+              onStartup: {
+                addListener(fn) {
+                  startupListeners.add(fn);
+                },
+                removeListener(fn) {
+                  startupListeners.delete(fn);
+                },
+              },
+            },
+          };
+
+          const { storageArea, onChangedEvent } = createMockStorage({
+            enabled: true,
+            mode: "normalPlayer",
+          });
+          const store = new ns.SettingsStore({
+            storageArea,
+            onChangedEvent,
+            areaName: "sync",
+            logger: silentLogger,
+          });
+
+          const worker = ns.initBackgroundWorker({
+            chromeApi: mockChrome,
+            settingsStore: store,
+            logger: silentLogger,
+          });
+          await worker.ready;
+
+          assertEqual(badgeState.text, "", "active state clears toolbar badge");
+          assertEqual(badgeState.title, "ShortsBlocker for YouTube (Active)", "active tooltip set");
+
+          // Pause via storage update -> badge switches to OFF
+          await store.update({ enabled: false });
+          await new Promise((r) => setTimeout(r, 15));
+          assertEqual(badgeState.text, "OFF", "paused state sets OFF badge");
+          assertEqual(badgeState.color, "#52525b", "paused badge uses muted gray color");
+          assertEqual(badgeState.title, "ShortsBlocker for YouTube (Paused)", "paused tooltip set");
+
+          // onInstalled triggers ensureDefaults() (cleaning up legacy 'mode') and keeps badge synced
+          for (const fn of installedListeners) {
+            fn();
+          }
+          await new Promise((r) => setTimeout(r, 15));
+          assert(!("mode" in storageArea._snapshot()), "onInstalled cleans up legacy keys");
+          assertEqual(badgeState.text, "OFF", "badge stays OFF while paused");
+
+          // Re-enable and fire onStartup
+          await store.update({ enabled: true });
+          for (const fn of startupListeners) {
+            fn();
+          }
+          await new Promise((r) => setTimeout(r, 15));
+          assertEqual(badgeState.text, "", "re-enabled state clears OFF badge");
+
+          worker.close();
+          assertEqual(installedListeners.size, 0, "close() detaches onInstalled listener");
+          assertEqual(startupListeners.size, 0, "close() detaches onStartup listener");
+          assertEqual(onChangedEvent.size(), 0, "close() detaches storage listener");
         });
 
         const summary = {

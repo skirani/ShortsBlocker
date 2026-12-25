@@ -225,9 +225,14 @@
       };
 
       // 1. Sidebar & mini-guide entries labeled "Shorts" or linking to /shorts (with or without trailing slash).
+      // Never hide subscribed channel links (/@..., /channel/..., /c/..., /user/...) that happen to be named "Shorts".
       for (const entry of root.querySelectorAll(GUIDE_ENTRY_SELECTOR)) {
         const anchor = entry.querySelector("a");
         const href = anchor ? anchor.getAttribute("href") || "" : "";
+        const isChannelHref = /^(?:https?:\/\/(?:www\.)?youtube\.com)?\/(?:@|channel\/|c\/|user\/)/i.test(href);
+        if (isChannelHref) {
+          continue;
+        }
         const anchorTitle = anchor ? normalizeLabel(anchor.getAttribute("title")) : "";
         const anchorAria = anchor ? normalizeLabel(anchor.getAttribute("aria-label")) : "";
         const entryTitle = normalizeLabel(entry.getAttribute("title"));

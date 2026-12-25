@@ -27,6 +27,8 @@ The test suite runs against real Chromium DOM APIs (`MutationObserver`, CSS `:ha
 
 ```bash
 python3 tests/run_tests.py
+# Include live YouTube desktop DOM smoke checks (requires internet access):
+python3 tests/run_tests.py --live
 ```
 
 ## License

@@ -10,11 +10,11 @@ html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   display: none !important;
 }
 
-/* Sidebar & mini-sidebar Shorts navigation links */
+/* Sidebar & mini-sidebar Shorts navigation links (excluding subscribed channels named "Shorts") */
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-guide-entry-renderer:has([title="Shorts"]),
+  ytd-guide-entry-renderer:has([title="Shorts"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-guide-entry-renderer:has([aria-label="Shorts"]),
+  ytd-guide-entry-renderer:has([aria-label="Shorts"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-guide-entry-renderer:has(a[href="/shorts"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
@@ -24,9 +24,9 @@ html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-guide-entry-renderer:has(a[href^="/shorts/?"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-mini-guide-entry-renderer:has([title="Shorts"]),
+  ytd-mini-guide-entry-renderer:has([title="Shorts"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
-  ytd-mini-guide-entry-renderer:has([aria-label="Shorts"]),
+  ytd-mini-guide-entry-renderer:has([aria-label="Shorts"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-mini-guide-entry-renderer:has(a[href="/shorts"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
