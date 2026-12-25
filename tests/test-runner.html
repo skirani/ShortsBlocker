@@ -29,6 +29,7 @@
     <script src="../src/shared/logger.js"></script>
     <script src="../src/shared/settings.js"></script>
     <script src="../src/content/dom-blocker.js"></script>
+    <script src="../src/content/lifecycle.js"></script>
     <script src="../src/popup/popup.js"></script>
     <script>
       (async function runSuite() {
@@ -142,6 +143,54 @@
         const silentLogger = new ns.StructuredLogger({
           component: "Test",
           level: "silent",
+        });
+
+        await test("attachPageLifecycle keeps state for back/forward cache and tears down on real unload", async () => {
+          const win = new EventTarget();
+          const calls = { storeClosed: 0, blockerClosed: 0, applied: [] };
+          const settingsStore = {
+            async load() {
+              return { enabled: false, redirectMode: "watch" };
+            },
+            close() {
+              calls.storeClosed += 1;
+            },
+          };
+          const blocker = {
+            applySettings(s) {
+              calls.applied.push(s);
+            },
+            close() {
+              calls.blockerClosed += 1;
+            },
+          };
+          const detach = ns.attachPageLifecycle({ win, settingsStore, blocker, logger: silentLogger });
+
+          // Entering back/forward cache: keep everything running
+          win.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+          assertEqual(calls.storeClosed, 0, "settings store not closed when page is cached");
+          assertEqual(calls.blockerClosed, 0, "blocker not closed when page is cached");
+
+          // Restored from back/forward cache: re-sync settings
+          win.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+          await new Promise((r) => setTimeout(r, 10));
+          assertEqual(calls.applied.length, 1, "settings re-applied after cache restore");
+          assertEqual(calls.applied[0].redirectMode, "watch", "latest stored settings applied");
+
+          // Normal first load pageshow: no extra re-sync
+          win.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false }));
+          await new Promise((r) => setTimeout(r, 10));
+          assertEqual(calls.applied.length, 1, "no re-sync on a normal (non-cached) pageshow");
+
+          // Page really discarded: tear down
+          win.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+          assertEqual(calls.storeClosed, 1, "settings store closed on real page unload");
+          assertEqual(calls.blockerClosed, 1, "blocker closed on real page unload");
+
+          // Detach removes handlers
+          detach();
+          win.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+          assertEqual(calls.blockerClosed, 1, "detached handlers no longer fire");
         });
 
         await test("normalizeSettings sanitizes invalid values and migrates legacy keys", () => {

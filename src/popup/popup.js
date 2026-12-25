@@ -153,6 +153,6 @@
         error: String(err),
       });
     });
-    globalScope.addEventListener("unload", () => controller.close());
+    globalScope.addEventListener("pagehide", () => controller.close());
   }
 })(globalThis);

@@ -6,7 +6,7 @@
   "use strict";
 
   const ns = globalScope.ShortsBlocker;
-  if (!ns || !ns.ShortsDomBlocker || !ns.SettingsStore) {
+  if (!ns || !ns.ShortsDomBlocker || !ns.SettingsStore || !ns.attachPageLifecycle) {
     return;
   }
 
@@ -44,8 +44,6 @@
     blocker.applySettings(updatedSettings);
   });
 
-  globalScope.addEventListener("unload", () => {
-    settingsStore.close();
-    blocker.close();
-  });
+  // pagehide/pageshow (not unload) keeps YouTube eligible for the back/forward cache.
+  ns.attachPageLifecycle({ win: globalScope, settingsStore, blocker, logger });
 })(globalThis);

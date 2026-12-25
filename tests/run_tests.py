@@ -153,6 +153,17 @@ document.getElementById("syntax-out").textContent = JSON.stringify(errors);
         return json.loads(match.group(1))
 
 
+def validate_no_unload_listeners() -> list[str]:
+    """Fails if any source file registers a deprecated unload listener (blocks bfcache)."""
+    pattern = re.compile(r"""addEventListener\(\s*["']unload["']|\bonunload\s*=""")
+    errors: list[str] = []
+    for path in sorted((ROOT / "src").rglob("*.js")):
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if pattern.search(line):
+                errors.append(f"{path.relative_to(ROOT)}:{lineno}: use pagehide instead of unload")
+    return errors
+
+
 def main() -> int:
     """Executes all verification checks and prints a structured summary."""
     manifest_errors = validate_manifest()
@@ -170,6 +181,14 @@ def main() -> int:
             print(f"  - {err}")
         return 1
     print("[PASS] All src/**/*.js files parsed cleanly in Chromium V8")
+
+    unload_errors = validate_no_unload_listeners()
+    if unload_errors:
+        print("Deprecated unload listener check FAILED:")
+        for err in unload_errors:
+            print(f"  - {err}")
+        return 1
+    print("[PASS] No deprecated unload listeners in src/")
 
     summary = run_chrome_dom_tests()
     for item in summary["results"]:

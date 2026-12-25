@@ -36,6 +36,7 @@
         "src/shared/logger.js",
         "src/shared/settings.js",
         "src/content/dom-blocker.js",
+        "src/content/lifecycle.js",
         "src/content/main.js"
       ],
       "run_at": "document_start"
