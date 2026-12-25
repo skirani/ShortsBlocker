@@ -34,6 +34,9 @@ What ShortsBlocker NEVER does:
 ✗ Zero analytics, zero tracking, zero ads, zero external network requests.
 ✗ 100% source-available—inspect every line of code and manifest.json on GitHub:
   https://github.com/skirani/ShortsBlocker
+
+DISCLAIMER
+YouTube and YouTube Shorts are trademarks of Google LLC. ShortsBlocker is an independent project and is not affiliated with, endorsed by, or sponsored by YouTube or Google.
 ```
 
 ---
@@ -49,3 +52,19 @@ What ShortsBlocker NEVER does:
 - **Remote Code**: `No` — all code is packaged directly inside the extension bundle.
 - **User Data Usage**: Certify that no user data is collected, transmitted, or sold.
 - **Privacy Policy URL**: `https://github.com/skirani/ShortsBlocker/blob/main/PRIVACY.md`
+
+---
+
+## Store Assets & Packaging
+
+Upload these 24-bit RGB PNG assets (no alpha channel) in the Chrome Web Store Developer Dashboard:
+
+- **Small promo tile (`440×280`)**: `store-assets/promo-tile-440x280.png`
+- **Screenshot 1 (`1280×800`)**: `store-assets/screenshot-1-overview-1280x800.png`
+- **Screenshot 2 (`1280×800`)**: `store-assets/screenshot-2-privacy-1280x800.png`
+
+To build a clean Chrome Web Store `.zip` containing only runtime files (`manifest.json`, `icons/`, `src/`, `LICENSE.md`) and excluding `tests/`, `store-assets/`, and repo docs:
+
+```bash
+python3 scripts/package.py
+```
