@@ -30,12 +30,17 @@
     redirectMode: "home",
   });
 
+  const LEGACY_STORAGE_KEYS = Object.freeze([
+    "mode",
+    "directLinkAction",
+    "hideUi",
+    "blockUrls",
+  ]);
+
   const STORAGE_KEYS = Object.freeze([
     "enabled",
     "redirectMode",
-    // Legacy keys retained for seamless migration of previously saved state.
-    "mode",
-    "directLinkAction",
+    ...LEGACY_STORAGE_KEYS,
   ]);
 
   const YOUTUBE_HOSTS = new Set(["www.youtube.com", "youtube.com"]);
@@ -278,21 +283,57 @@
     }
 
     /**
-     * Ensures default keys exist in storage without overwriting existing user preferences.
+     * Ensures default keys exist in storage without overwriting existing user
+     * preferences, migrates any legacy keys, and removes obsolete keys once the
+     * normalized settings are safely persisted.
      *
      * @returns {Promise<BlockerSettings>} Initialized settings.
      */
     async ensureDefaults() {
-      const current = await this.load();
-      if (this.storageArea) {
+      if (!this.storageArea) {
+        return normalizeSettings(this._memoryState);
+      }
+
+      let stored;
+      try {
+        stored = await this.storageArea.get([...STORAGE_KEYS]);
+      } catch (err) {
+        this.logger.warn("Failed to read settings while seeding defaults", {
+          error: String(err),
+        });
+        return normalizeSettings(DEFAULT_SETTINGS);
+      }
+
+      const current = normalizeSettings(stored);
+      const needsSet =
+        stored.enabled !== current.enabled ||
+        stored.redirectMode !== current.redirectMode;
+
+      if (needsSet) {
         try {
           await this.storageArea.set(current);
         } catch (err) {
-          this.logger.warn("Failed to seed default settings", {
+          this.logger.warn("Failed to seed default settings; keeping legacy keys", {
             error: String(err),
+          });
+          return current;
+        }
+      }
+
+      const staleKeys = LEGACY_STORAGE_KEYS.filter((key) =>
+        Object.prototype.hasOwnProperty.call(stored, key)
+      );
+      if (staleKeys.length > 0 && typeof this.storageArea.remove === "function") {
+        try {
+          await this.storageArea.remove(staleKeys);
+        } catch (err) {
+          this.logger.warn("Failed to remove obsolete legacy settings keys", {
+            error: String(err),
+            staleKeys,
           });
         }
       }
+
       return current;
     }
 
@@ -345,6 +386,7 @@
   }
 
   ns.VALID_REDIRECT_MODES = VALID_REDIRECT_MODES;
+  ns.LEGACY_STORAGE_KEYS = LEGACY_STORAGE_KEYS;
   ns.DEFAULT_SETTINGS = DEFAULT_SETTINGS;
   ns.normalizeSettings = normalizeSettings;
   ns.deriveEffectiveBehavior = deriveEffectiveBehavior;

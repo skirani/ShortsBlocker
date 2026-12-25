@@ -56,10 +56,12 @@ importScripts("../shared/logger.js", "../shared/settings.js");
 
   chrome.runtime.onStartup.addListener(() => {
     settingsStore
-      .load()
+      .ensureDefaults()
       .then(syncActionBadge)
       .catch((err) => {
-        logger.warn("Failed to sync badge on startup", { error: String(err) });
+        logger.warn("Failed to sync settings and badge on startup", {
+          error: String(err),
+        });
       });
   });
 

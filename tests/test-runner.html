@@ -125,6 +125,24 @@
                   fn(changes, "sync");
                 }
               },
+              async remove(keys) {
+                const list = Array.isArray(keys) ? keys : [keys];
+                const changes = {};
+                for (const k of list) {
+                  if (k in data) {
+                    changes[k] = { oldValue: data[k], newValue: undefined };
+                    delete data[k];
+                  }
+                }
+                if (Object.keys(changes).length > 0) {
+                  for (const fn of [...listeners]) {
+                    fn(changes, "sync");
+                  }
+                }
+              },
+              _snapshot() {
+                return { ...data };
+              },
             },
             onChangedEvent: {
               addListener(fn) {
@@ -341,6 +359,73 @@
 
           await store.update({ unknownKey: 1 });
           assert(!("unknownKey" in data), "unknown keys are never written");
+        });
+
+        await test("SettingsStore.ensureDefaults migrates legacy keys, cleans them up, and is a no-op when clean", async () => {
+          // 1. Legacy state migrates redirectMode and removes obsolete keys
+          const legacyMock = createMockStorage({
+            enabled: true,
+            mode: "normalPlayer",
+            directLinkAction: "watch",
+            hideUi: true,
+            blockUrls: true,
+          });
+          const legacyStore = new ns.SettingsStore({
+            storageArea: legacyMock.storageArea,
+            onChangedEvent: legacyMock.onChangedEvent,
+            areaName: "sync",
+            logger: silentLogger,
+          });
+          const migrated = await legacyStore.ensureDefaults();
+          assertEqual(migrated.enabled, true, "enabled preserved during migration");
+          assertEqual(migrated.redirectMode, "watch", "legacy mode migrated to redirectMode=watch");
+          const snap = legacyMock.storageArea._snapshot();
+          assertEqual(Object.keys(snap).sort().join(","), "enabled,redirectMode", "only current keys remain in storage");
+
+          // 2. Clean storage performs zero writes and zero removals
+          let setCalls = 0;
+          let removeCalls = 0;
+          const cleanArea = {
+            async get() {
+              return { enabled: false, redirectMode: "watch" };
+            },
+            async set() {
+              setCalls += 1;
+            },
+            async remove() {
+              removeCalls += 1;
+            },
+          };
+          const cleanStore = new ns.SettingsStore({
+            storageArea: cleanArea,
+            onChangedEvent: { addListener() {}, removeListener() {} },
+            logger: silentLogger,
+          });
+          const clean = await cleanStore.ensureDefaults();
+          assertEqual(clean.enabled, false, "clean settings returned as-is");
+          assertEqual(setCalls, 0, "no redundant set() on clean storage");
+          assertEqual(removeCalls, 0, "no remove() when no legacy keys exist");
+
+          // 3. If set() fails during migration, legacy keys are NOT deleted
+          let removedOnFailure = false;
+          const failingArea = {
+            async get() {
+              return { enabled: true, mode: "normalPlayer" };
+            },
+            async set() {
+              throw new Error("quota exceeded");
+            },
+            async remove() {
+              removedOnFailure = true;
+            },
+          };
+          const failingStore = new ns.SettingsStore({
+            storageArea: failingArea,
+            onChangedEvent: { addListener() {}, removeListener() {} },
+            logger: silentLogger,
+          });
+          await failingStore.ensureDefaults();
+          assertEqual(removedOnFailure, false, "legacy keys kept if saving migrated settings fails");
         });
 
         await test("ShortsDomBlocker + CSS hide Shorts UI while leaving regular videos visible", (root) => {
