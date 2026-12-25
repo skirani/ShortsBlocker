@@ -11,6 +11,19 @@ For direct or shared `/shorts/` links, choose one of two mutually exclusive beha
 1. **Open in standard player**: Redirects `/shorts/<id>` links to the regular `/watch?v=<id>` video player.
 2. **Redirect to Home page** *(default)*: Never opens Shorts and redirects straight to YouTube Home (`/`).
 
+## Privacy & Minimal Permissions
+
+ShortsBlocker is built for complete transparency and requests only the strict minimum needed to work:
+
+| Requested | Purpose |
+|---|---|
+| `storage` | Saves only your 2 settings (`enabled`, `redirectMode`) inside Chrome—no install warning. |
+| `youtube.com` content script | Hides Shorts UI and redirects `/shorts/` links exclusively on `youtube.com`. |
+
+- **Zero access to any other website** (no broad `host_permissions`).
+- **No** `tabs`, `history`, `cookies`, `bookmarks`, `webNavigation`, or `webRequest` permissions.
+- **Zero telemetry, zero tracking, and zero external network requests**—verify directly in [manifest.json](manifest.json) or read the full [Privacy Policy](PRIVACY.md).
+
 ## Install in Chrome (Load Unpacked)
 
 No build step or external packages are required.
