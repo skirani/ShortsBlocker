@@ -1204,6 +1204,58 @@
           assertEqual(onChangedEvent.size(), 0, "close() detaches storage listener");
         });
 
+        await test("Non-English YouTube hides Shorts via SVG icon and harvests localized label for tabs, chips, and shelves", (root) => {
+          root.innerHTML = `
+            <ytd-guide-entry-renderer id="i18n-guide-shorts">
+              <a id="endpoint" role="link" title="Kortfilmer">
+                <svg><path d="m13.467 1.19-8 4.7a5 5 0 00-.255 8.46"></path></svg>
+                <yt-formatted-string class="title">Kortfilmer</yt-formatted-string>
+              </a>
+            </ytd-guide-entry-renderer>
+            <ytd-guide-entry-renderer id="i18n-guide-home">
+              <a id="endpoint" href="/" title="Hjem">
+                <svg><path d="m11.485 2.143-8 4.8"></path></svg>
+                <yt-formatted-string class="title">Hjem</yt-formatted-string>
+              </a>
+            </ytd-guide-entry-renderer>
+            <ytd-guide-entry-renderer id="i18n-sub-channel">
+              <a id="endpoint" href="/@Kortfilmer" title="Kortfilmer">
+                <yt-formatted-string class="title">Kortfilmer</yt-formatted-string>
+              </a>
+            </ytd-guide-entry-renderer>
+            <yt-tab-shape id="i18n-channel-tab" tab-title="Kortfilmer">Kortfilmer</yt-tab-shape>
+            <yt-tab-shape id="ja-channel-tab" tab-title="ショート">ショート</yt-tab-shape>
+            <yt-chip-cloud-chip-renderer id="i18n-chip">Kortfilmer</yt-chip-cloud-chip-renderer>
+            <yt-chip-cloud-chip-renderer id="i18n-other-chip">Musikk</yt-chip-cloud-chip-renderer>
+            <ytd-rich-section-renderer id="i18n-icon-shelf">
+              <ytd-rich-shelf-renderer>
+                <svg><path d="m19.45,3.88c1.12,1.82.48,4.15"></path></svg>
+                <h2>Kortfilmer</h2>
+              </ytd-rich-shelf-renderer>
+            </ytd-rich-section-renderer>
+          `;
+
+          const blocker = new ns.ShortsDomBlocker({
+            win: window,
+            doc: document,
+            navigate: () => {},
+            logger: silentLogger,
+          });
+          blocker.start(ns.DEFAULT_SETTINGS);
+
+          const isHidden = (id) => getComputedStyle(document.getElementById(id)).display === "none";
+          assertEqual(isHidden("i18n-guide-shorts"), true, "Localized sidebar Shorts entry hidden via SVG icon");
+          assertEqual(isHidden("i18n-guide-home"), false, "Localized Home entry stays visible");
+          assertEqual(isHidden("i18n-sub-channel"), false, "Subscribed channel sharing localized Shorts name stays visible");
+          assertEqual(isHidden("i18n-channel-tab"), true, "Localized channel tab hidden using harvested label");
+          assertEqual(isHidden("ja-channel-tab"), true, "Japanese ショート channel tab hidden out of the box");
+          assertEqual(isHidden("i18n-chip"), true, "Localized Shorts filter chip hidden using harvested label");
+          assertEqual(isHidden("i18n-other-chip"), false, "Other localized filter chip stays visible");
+          assertEqual(isHidden("i18n-icon-shelf"), true, "Localized Shorts shelf hidden via icon and harvested title");
+
+          blocker.close();
+        });
+
         const summary = {
           total: results.length,
           passed: results.filter((r) => r.status === "PASS").length,

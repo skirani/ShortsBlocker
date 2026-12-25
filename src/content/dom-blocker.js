@@ -31,6 +31,36 @@
     "ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer";
   const CHANNEL_TAB_SELECTOR = "yt-tab-shape, tp-yt-paper-tab";
   const CHIP_SELECTOR = "yt-chip-cloud-chip-renderer, chip-shape";
+  const SHELF_TITLE_SELECTOR =
+    "#title, #title-text, h2, .yt-shelf-header-layout__title, yt-shelf-header-layout h2";
+
+  /**
+   * Language-independent SVG path prefixes used by YouTube's Shorts logo icons
+   * in the sidebar, mini-guide, and shelf headers.
+   * @readonly
+   * @type {readonly string[]}
+   */
+  const SHORTS_ICON_PATH_PREFIXES = Object.freeze([
+    "m13.467 1.19",
+    "m19.45,3.88",
+    "m17.77 10.32",
+    "m10 14.65v-5.3l15 12",
+  ]);
+
+  /**
+   * Seed set of normalized YouTube Shorts brand labels across common locales.
+   * Dynamically augmented at runtime from structurally detected Shorts elements.
+   * @readonly
+   * @type {readonly string[]}
+   */
+  const KNOWN_SHORTS_LABELS = Object.freeze([
+    "shorts",
+    "ショート",
+    "쇼츠",
+    "шортс",
+    "शॉर्ट्स",
+    "شورتس",
+  ]);
 
   /**
    * Normalizes element label text for case-insensitive exact comparison.
@@ -40,6 +70,27 @@
    */
   function normalizeLabel(text) {
     return (text || "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
+
+  /**
+   * Returns true if an element contains a recognizable YouTube Shorts SVG icon path.
+   *
+   * @param {Element|null} element Element to inspect.
+   * @returns {boolean} True when a Shorts SVG path is present.
+   */
+  function hasShortsIcon(element) {
+    if (!element || typeof element.querySelectorAll !== "function") {
+      return false;
+    }
+    for (const path of element.querySelectorAll("path[d]")) {
+      const d = (path.getAttribute("d") || "").trim().toLowerCase();
+      for (const prefix of SHORTS_ICON_PATH_PREFIXES) {
+        if (d.startsWith(prefix)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /**
@@ -81,6 +132,7 @@
 
       this.settings = ns.normalizeSettings(ns.DEFAULT_SETTINGS);
       this.effective = ns.deriveEffectiveBehavior(this.settings);
+      this._shortsLabels = new Set(KNOWN_SHORTS_LABELS);
       this._started = false;
       this._redirectsEnabled = false;
       this._observer = null;
@@ -199,6 +251,31 @@
     }
 
     /**
+     * Records a localized Shorts label discovered from a structurally verified
+     * Shorts element (e.g. a /shorts/ link or Shorts SVG icon) so channel tabs,
+     * filter chips, and placeholder shelves match in any YouTube locale.
+     *
+     * @param {string|null|undefined} rawLabel Candidate label text.
+     */
+    _harvestShortsLabel(rawLabel) {
+      const normalized = normalizeLabel(rawLabel);
+      if (normalized && normalized.length <= 32) {
+        this._shortsLabels.add(normalized);
+      }
+    }
+
+    /**
+     * Checks whether a normalized label matches a known or dynamically discovered
+     * localized YouTube Shorts label.
+     *
+     * @param {string} normalized Normalized lowercase label.
+     * @returns {boolean} True if it matches a Shorts label.
+     */
+    _isShortsLabel(normalized) {
+      return Boolean(normalized) && this._shortsLabels.has(normalized);
+    }
+
+    /**
      * Scans the document (or subtree) and marks dynamically rendered Shorts
      * elements with data-shorts-blocker-hidden="true". Markers on elements that
      * no longer match (e.g. cards recycled by YouTube for regular videos) are removed.
@@ -224,8 +301,8 @@
         }
       };
 
-      // 1. Sidebar & mini-guide entries labeled "Shorts" or linking to /shorts (with or without trailing slash).
-      // Never hide subscribed channel links (/@..., /channel/..., /c/..., /user/...) that happen to be named "Shorts".
+      // 1. Sidebar & mini-guide entries identified via /shorts href, Shorts SVG icon, or localized label.
+      // Never hide subscribed channel links (/@..., /channel/..., /c/..., /user/...) that happen to share the name.
       for (const entry of root.querySelectorAll(GUIDE_ENTRY_SELECTOR)) {
         const anchor = entry.querySelector("a");
         const href = anchor ? anchor.getAttribute("href") || "" : "";
@@ -241,36 +318,27 @@
         const labelText = labelEl ? normalizeLabel(labelEl.textContent) : "";
         const text = normalizeLabel(entry.textContent);
         const isShortsHref = /^(?:https?:\/\/(?:www\.)?youtube\.com)?\/shorts(?:\/|\?|$)/i.test(href);
+        const isStructuralMatch = isShortsHref || hasShortsIcon(entry);
+
+        if (isStructuralMatch) {
+          this._harvestShortsLabel(labelText || anchorTitle || anchorAria || entryTitle || entryAria);
+        }
+
         if (
-          isShortsHref ||
-          anchorTitle === "shorts" ||
-          anchorAria === "shorts" ||
-          entryTitle === "shorts" ||
-          entryAria === "shorts" ||
-          labelText === "shorts" ||
-          text === "shorts"
+          isStructuralMatch ||
+          this._isShortsLabel(anchorTitle) ||
+          this._isShortsLabel(anchorAria) ||
+          this._isShortsLabel(entryTitle) ||
+          this._isShortsLabel(entryAria) ||
+          this._isShortsLabel(labelText) ||
+          this._isShortsLabel(text)
         ) {
           hideElement(entry);
         }
       }
 
-      // 2. Channel page "Shorts" tabs.
-      for (const tab of root.querySelectorAll(CHANNEL_TAB_SELECTOR)) {
-        const tabTitle = normalizeLabel(tab.getAttribute("tab-title"));
-        const text = normalizeLabel(tab.textContent);
-        if (tabTitle === "shorts" || text === "shorts") {
-          hideElement(tab);
-        }
-      }
-
-      // 3. Search / Home feed "Shorts" filter chips.
-      for (const chip of root.querySelectorAll(CHIP_SELECTOR)) {
-        if (normalizeLabel(chip.textContent) === "shorts") {
-          hideElement(chip);
-        }
-      }
-
-      // 4. Short cards and shelves identified via /shorts/ links, Shorts lockups, or Shorts badges.
+      // 2. Short cards and shelves identified structurally via /shorts/ links, lockups, or Shorts badges.
+      // Runs before tabs/chips so any localized shelf title is harvested first.
       // Never hide containers that also hold regular /watch videos (such as search result sections).
       const shortMarkers = root.querySelectorAll(
         'a[href*="/shorts/"], ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]'
@@ -278,6 +346,10 @@
       for (const marker of shortMarkers) {
         const shelf = marker.closest(SHELF_CONTAINER_SELECTOR);
         if (shelf && !shelf.querySelector('a[href^="/watch"]')) {
+          const titleEl = shelf.querySelector(SHELF_TITLE_SELECTOR);
+          if (titleEl) {
+            this._harvestShortsLabel(titleEl.textContent);
+          }
           hideElement(shelf);
           const richSection = shelf.closest("ytd-rich-section-renderer");
           if (richSection && !richSection.querySelector('a[href^="/watch"]')) {
@@ -292,11 +364,15 @@
         }
       }
 
-      // 5. Shelves and rich sections explicitly titled "Shorts" (catches placeholder or skeleton shelves).
+      // 3. Shelves and rich sections marked [is-shorts], carrying the Shorts icon, or matching a Shorts title.
       for (const shelf of root.querySelectorAll(
         `${SHELF_CONTAINER_SELECTOR}, ytd-rich-section-renderer`
       )) {
         if (shelf.hasAttribute("is-shorts")) {
+          const titleEl = shelf.querySelector(SHELF_TITLE_SELECTOR);
+          if (titleEl) {
+            this._harvestShortsLabel(titleEl.textContent);
+          }
           hideElement(shelf);
           const richSection = shelf.closest("ytd-rich-section-renderer");
           if (richSection) {
@@ -304,15 +380,36 @@
           }
           continue;
         }
-        const titleEl = shelf.querySelector(
-          "#title, #title-text, h2, .yt-shelf-header-layout__title, yt-shelf-header-layout h2"
-        );
-        if (titleEl && normalizeLabel(titleEl.textContent) === "shorts") {
+        if (shelf.querySelector('a[href^="/watch"]')) {
+          continue;
+        }
+        const titleEl = shelf.querySelector(SHELF_TITLE_SELECTOR);
+        const iconMatch = hasShortsIcon(shelf);
+        if (iconMatch && titleEl) {
+          this._harvestShortsLabel(titleEl.textContent);
+        }
+        if (iconMatch || (titleEl && this._isShortsLabel(normalizeLabel(titleEl.textContent)))) {
           hideElement(shelf);
           const richSection = shelf.closest("ytd-rich-section-renderer");
-          if (richSection) {
+          if (richSection && !richSection.querySelector('a[href^="/watch"]')) {
             hideElement(richSection);
           }
+        }
+      }
+
+      // 4. Channel page Shorts tabs (matches known and dynamically harvested localized labels).
+      for (const tab of root.querySelectorAll(CHANNEL_TAB_SELECTOR)) {
+        const tabTitle = normalizeLabel(tab.getAttribute("tab-title"));
+        const text = normalizeLabel(tab.textContent);
+        if (this._isShortsLabel(tabTitle) || this._isShortsLabel(text)) {
+          hideElement(tab);
+        }
+      }
+
+      // 5. Search / Home feed Shorts filter chips.
+      for (const chip of root.querySelectorAll(CHIP_SELECTOR)) {
+        if (this._isShortsLabel(normalizeLabel(chip.textContent))) {
+          hideElement(chip);
         }
       }
 

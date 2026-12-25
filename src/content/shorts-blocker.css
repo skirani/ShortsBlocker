@@ -10,11 +10,21 @@ html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   display: none !important;
 }
 
-/* Sidebar & mini-sidebar Shorts navigation links (excluding subscribed channels named "Shorts") */
+/* Sidebar & mini-sidebar Shorts navigation links (excluding subscribed channels named "Shorts").
+ * Matches language-independent /shorts hrefs and YouTube's Shorts SVG icon paths
+ * in addition to English title/aria-label attributes. */
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-guide-entry-renderer:has([title="Shorts"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-guide-entry-renderer:has([aria-label="Shorts"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-guide-entry-renderer:has(path[d^="m13.467 1.19"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-guide-entry-renderer:has(path[d^="m19.45,3.88"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-guide-entry-renderer:has(path[d^="M17.77 10.32"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-guide-entry-renderer:has(path[d^="M10 14.65v-5.3L15 12"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-guide-entry-renderer:has(a[href="/shorts"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
@@ -27,6 +37,14 @@ html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-mini-guide-entry-renderer:has([title="Shorts"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-mini-guide-entry-renderer:has([aria-label="Shorts"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-mini-guide-entry-renderer:has(path[d^="m13.467 1.19"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-mini-guide-entry-renderer:has(path[d^="m19.45,3.88"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-mini-guide-entry-renderer:has(path[d^="M17.77 10.32"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-mini-guide-entry-renderer:has(path[d^="M10 14.65v-5.3L15 12"]):not(:has(a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"])),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-mini-guide-entry-renderer:has(a[href="/shorts"]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
@@ -60,6 +78,8 @@ html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-rich-shelf-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]):not(:has(a[href^="/watch"])),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-rich-shelf-renderer:has(path[d^="m19.45,3.88"]):not(:has(a[href^="/watch"])),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-rich-section-renderer:has(ytd-reel-shelf-renderer):not(:has(a[href^="/watch"])),
@@ -70,11 +90,15 @@ html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-rich-section-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]):not(:has(a[href^="/watch"])),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  ytd-rich-section-renderer:has(path[d^="m19.45,3.88"]):not(:has(a[href^="/watch"])),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   grid-shelf-view-model:has(a[href*="/shorts/"]):not(:has(a[href^="/watch"])),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   grid-shelf-view-model:has(ytm-shorts-lockup-view-model):not(:has(a[href^="/watch"])),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   grid-shelf-view-model:has(ytm-shorts-lockup-view-model-v2):not(:has(a[href^="/watch"])),
+html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
+  grid-shelf-view-model:has(path[d^="m19.45,3.88"]):not(:has(a[href^="/watch"])),
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]
   ytd-reel-item-renderer,
 html[data-shorts-blocker-enabled="true"][data-shorts-blocker-hide-ui="true"]

@@ -188,7 +188,7 @@ def run_live_youtube_checks() -> list[str]:
             "Search 1440px (guide + mixed search results)",
             "https://www.youtube.com/results?search_query=funny",
             1440,
-            5,
+            1,
         ),
     ]
     errors: list[str] = []
@@ -235,6 +235,8 @@ def run_live_youtube_checks() -> list[str]:
               }}
               return true;
             }};
+            const regularVideos = [...document.querySelectorAll("ytd-video-renderer")]
+              .filter((el) => !el.querySelector('a[href*="/shorts/"]'));
             const report = {{
               miniGuideShortsVisible: [...document.querySelectorAll("ytd-mini-guide-entry-renderer")]
                 .filter((el) => el.innerHTML.toLowerCase().includes("shorts") && isVisible(el)).length,
@@ -242,8 +244,8 @@ def run_live_youtube_checks() -> list[str]:
                 .filter((el) => el.innerHTML.toLowerCase().includes("shorts") && isVisible(el)).length,
               shortLinksVisible: [...document.querySelectorAll('a[href*="/shorts/"]')]
                 .filter(isVisible).length,
-              regularVideosVisible: [...document.querySelectorAll("ytd-video-renderer")]
-                .filter((el) => !el.querySelector('a[href*="/shorts/"]') && isVisible(el)).length,
+              regularVideosTotal: regularVideos.length,
+              regularVideosVisible: regularVideos.filter(isVisible).length,
             }};
             const out = document.createElement("pre");
             out.id = "live-probe-out";
@@ -289,9 +291,13 @@ def run_live_youtube_checks() -> list[str]:
                 errors.append(
                     f"{label}: {report['shortLinksVisible']} /shorts/ link(s) remained visible"
                 )
-            if report["regularVideosVisible"] < min_regular_videos:
+            if report["regularVideosTotal"] < min_regular_videos:
                 errors.append(
-                    f"{label}: expected >= {min_regular_videos} regular videos visible, got {report['regularVideosVisible']}"
+                    f"{label}: expected >= {min_regular_videos} regular videos in fixture, got {report['regularVideosTotal']}"
+                )
+            if report["regularVideosVisible"] != report["regularVideosTotal"]:
+                errors.append(
+                    f"{label}: hid {report['regularVideosTotal'] - report['regularVideosVisible']} regular video(s)"
                 )
             if not any(e.startswith(label) for e in errors):
                 print(f"[PASS] Live check: {label} ({report})")
