@@ -28,3 +28,11 @@ The test suite runs against real Chromium DOM APIs (`MutationObserver`, CSS `:ha
 ```bash
 python3 tests/run_tests.py
 ```
+
+## License
+
+Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Commercial use is not permitted without explicit permission from the copyright holder.
+
+```text
+Required Notice: Copyright 2026 Sushmitha Kirani (https://github.com/skirani/ShortsBlocker)
+```
