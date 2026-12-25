@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ShortsBlocker for YouTube",
   "version": "1.0.0",
-  "description": "Blocks YouTube Shorts on desktop by hiding Shorts shelves, cards, and navigation links and redirecting Shorts URLs.",
+  "description": "Blocks YouTube Shorts by hiding Shorts shelves, cards, and navigation links and redirecting Shorts URLs.",
   "permissions": [
     "storage"
   ],

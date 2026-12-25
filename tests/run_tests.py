@@ -166,7 +166,7 @@ def validate_no_unload_listeners() -> list[str]:
 
 
 def run_live_youtube_checks() -> list[str]:
-    """Captures live YouTube desktop DOM snapshots and verifies our CSS/JS hide Shorts
+    """Captures live YouTube DOM snapshots and verifies our CSS/JS hide Shorts
     without hiding regular videos (requires network access)."""
     css = (ROOT / "src" / "content" / "shorts-blocker.css").read_text(encoding="utf-8")
     js_bundle = "\n".join(
@@ -311,7 +311,7 @@ def main() -> int:
     parser.add_argument(
         "--live",
         action="store_true",
-        help="Also run live YouTube desktop DOM smoke checks (requires internet access).",
+        help="Also run live YouTube DOM smoke checks (requires internet access).",
     )
     args = parser.parse_args()
 

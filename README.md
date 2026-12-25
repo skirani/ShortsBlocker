@@ -1,10 +1,10 @@
 # ShortsBlocker for YouTube
 
-A lightweight, zero-dependency Chrome Extension (Manifest V3) that blocks YouTube Shorts on desktop.
+A lightweight, zero-dependency Chrome Extension (Manifest V3) that blocks YouTube Shorts.
 
 ## How It Works
 
-When **Enable ShortsBlocker** is turned on, all Shorts UI across desktop YouTube (shelves, video cards, recommendations, sidebar link, channel Shorts tab, and filter chips) is hidden automatically.
+When **Enable ShortsBlocker** is turned on, all Shorts UI across YouTube (shelves, video cards, recommendations, sidebar link, channel Shorts tab, and filter chips) is hidden automatically.
 
 For direct or shared `/shorts/` links, choose one of two mutually exclusive behaviors:
 
@@ -27,7 +27,7 @@ The test suite runs against real Chromium DOM APIs (`MutationObserver`, CSS `:ha
 
 ```bash
 python3 tests/run_tests.py
-# Include live YouTube desktop DOM smoke checks (requires internet access):
+# Include live YouTube DOM smoke checks (requires internet access):
 python3 tests/run_tests.py --live
 ```
 

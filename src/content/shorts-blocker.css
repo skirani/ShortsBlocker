@@ -1,5 +1,5 @@
 /**
- * Zero-flash CSS rules for hiding YouTube Shorts on desktop.
+ * Zero-flash CSS rules for hiding YouTube Shorts.
  * All rules are scoped to root data attributes controlled by ShortsDomBlocker
  * so disabling the extension restores YouTube immediately without reload.
  */

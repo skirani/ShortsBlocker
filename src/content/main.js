@@ -1,5 +1,5 @@
 /**
- * @fileoverview Content script entry point executed at document_start on desktop
+ * @fileoverview Content script entry point executed at document_start on
  * YouTube pages. Applies blocking immediately and syncs with user settings.
  */
 (function initMainModule(globalScope) {

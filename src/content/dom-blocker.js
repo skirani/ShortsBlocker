@@ -1,6 +1,6 @@
 /**
  * @fileoverview Core DOM observer, SPA navigation guard, and click interceptor
- * that blocks YouTube Shorts on desktop without flashing or leaking listeners.
+ * that blocks YouTube Shorts without flashing or leaking listeners.
  */
 (function initDomBlockerModule(globalScope) {
   "use strict";
